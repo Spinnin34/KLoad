@@ -178,3 +178,16 @@ en modo *store* y el zip empieza a salir al instante.
 - Un paquete bloqueado no filtra ni el nombre del archivo hasta que se abre.
 - `nosniff`, `X-Frame-Options: DENY` y descargas siempre como
   `application/octet-stream` salvo en una lista corta de tipos seguros.
+
+### Despliegue de producción
+
+KLoad utiliza [GitHub Auto Deploy con Bun](https://github.com/Spinnin34/ptero-bun-deploy)
+con la rama main y el comando de inicio `bash scripts/ptero.sh`.
+La aplicación consulta la rama cada 90 segundos. Cuando cambia, espera a que
+GitHub Actions valide esa revisión, la descarga y recompila. Hay una breve
+interrupción durante la compilación. Un reinicio manual del Egg descarga la
+última revisión directamente. Este modo usa el repositorio público sin
+guardar claves de Pterodactyl en Actions.
+
+El archivo privado /home/container/.env configura el dominio y MongoDB.
+Las subidas y temporales se guardan en /home/container/data, fuera del checkout.
