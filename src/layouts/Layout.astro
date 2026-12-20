@@ -65,6 +65,14 @@ const path = Astro.url.pathname;
       import { say } from '~/scripts/ui';
       const menu = document.querySelector<HTMLDetailsElement>('.account');
       if (menu) {
+        menu.querySelector('form')?.addEventListener('submit', async event => {
+          event.preventDefault();
+          const response = await fetch('/api/auth/logout', {
+            method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}',
+          }).catch(() => null);
+          if (response?.ok) location.assign('/');
+          else say('No se pudo cerrar la sesión. Inténtalo otra vez.');
+        });
         const image = menu.querySelector('img');
         if (image?.complete && !image.naturalWidth) image.remove();
         image?.addEventListener('error', () => image.remove());

@@ -37,7 +37,7 @@ const rows = await (await bundles())
       if (button?.dataset.url) void copy(new URL('/d/' + button.dataset.url, location.origin).href, button);
       if (!button?.dataset.delete || !confirm('¿Borrar la subida y desactivar el enlace definitivamente?')) return;
       button.disabled = true;
-      const res = await fetch(`/api/bundle/${button.dataset.delete}`, { method: 'DELETE' }).catch(() => null);
+      const res = await fetch(`/api/bundle/${button.dataset.delete}`, { method: 'DELETE', headers: { 'content-type': 'application/json' }, body: '{}' }).catch(() => null);
       if (!res?.ok) {
         button.disabled = false;
         return say('No se ha podido borrar. Inténtalo otra vez.');

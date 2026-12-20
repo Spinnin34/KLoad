@@ -399,7 +399,7 @@ el('delete').addEventListener('click', async () => {
   clearTimeout(sure);
   sure = 0;
   el('delete').textContent = 'Borrar ya';
-  const res = await fetch(`/api/bundle/${result.slug}?t=${encodeURIComponent(result.manage)}`, { method: 'DELETE' }).catch(() => null);
+  const res = await fetch(`/api/bundle/${result.slug}?t=${encodeURIComponent(result.manage)}`, { method: 'DELETE', headers: { 'content-type': 'application/json' }, body: '{}' }).catch(() => null);
   if (!res?.ok) return say('No se ha podido borrar. Inténtalo otra vez.');
   restart();
   say('Borrado.', 2000);

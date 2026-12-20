@@ -123,7 +123,7 @@ export class Transfer {
   cancel(): void {
     this.stopped = true;
     for (const xhr of this.live) xhr.abort();
-    if (this.id) void fetch(`/api/upload/abort?u=${this.id}`, { method: 'POST', keepalive: true }).catch(() => {});
+    if (this.id) void fetch(`/api/upload/abort?u=${this.id}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}', keepalive: true }).catch(() => {});
     this.id = '';
   }
 
@@ -143,11 +143,16 @@ export class Transfer {
       const xhr = new XMLHttpRequest(); // fetch cannot report upload progress
       this.live.add(xhr);
       xhr.open('PUT', `/api/upload/chunk?u=${this.id}&f=${task.id}&o=${task.start}`);
+      xhr.setRequestHeader('Content-Type', 'application/octet-stream');
+      xhr.responseType = 'json';
       xhr.upload.onprogress = (event) => progress(event.loaded);
       xhr.onloadend = () => {
         this.live.delete(xhr);
-        if (xhr.status === 200) resolve();
-        else reject(new Error('Se ha cortado la subida. Comprueba tu conexión e inténtalo otra vez.'));
+        if (xhr.status === 200 && xhr.response?.ok) return resolve();
+        const message = xhr.status
+          ? `El servidor rechazó el fragmento (HTTP ${xhr.status}). Inténtalo otra vez.`
+          : 'Se ha cortado la subida. Comprueba tu conexión e inténtalo otra vez.';
+        reject(new Error(xhr.response?.error || message));
       };
       xhr.send(task.file.slice(task.start, task.end));
     });
