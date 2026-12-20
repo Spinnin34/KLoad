@@ -4,8 +4,8 @@ import { uploadSessions } from '~/lib/db';
 import { clampTtlHours, env, maxUploadBytesFor } from '~/lib/env';
 import { hashPassword } from '~/lib/crypto';
 import { newId } from '~/lib/ids';
-import { fail, ipHashOf, ok, rateLimit } from '~/lib/http';
-import { allocate, ensureDirs, sanitizeRelPath, tempPath } from '~/lib/storage';
+import { fail, ipHashOf, ok, rateLimit, readJson } from '~/lib/http';
+import { allocate, ensureDirs, removeDir, sanitizeRelPath, tempPath } from '~/lib/storage';
 import type { PendingFile, UploadSession } from '~/lib/models';
 
 export const prerender = false;
@@ -46,13 +46,7 @@ export const POST: APIRoute = async ({ request, locals, clientAddress }) => {
     return fail('Demasiadas subidas seguidas. Espera un momento.', 429);
   }
 
-  let body: InitBody;
-  try {
-    body = (await request.json()) as InitBody;
-  } catch {
-    return fail('Cuerpo de la petición inválido.');
-  }
-
+  const body = await readJson<InitBody>(request);
   const incoming = Array.isArray(body.files) ? body.files : [];
   if (incoming.length === 0) return fail('No has seleccionado ningún archivo.');
   if (incoming.length > env.maxFilesPerBundle) {
@@ -69,8 +63,8 @@ export const POST: APIRoute = async ({ request, locals, clientAddress }) => {
   let totalSize = 0;
 
   for (const entry of incoming) {
-    const size = Number(entry.size);
-    if (!Number.isFinite(size) || size < 0 || size > Number.MAX_SAFE_INTEGER) {
+    const size = Number(entry?.size);
+    if (!Number.isSafeInteger(size) || size < 0) {
       return fail('Tamaño de archivo inválido.');
     }
     if (env.maxFileBytes > 0 && size > env.maxFileBytes) {
@@ -115,7 +109,7 @@ export const POST: APIRoute = async ({ request, locals, clientAddress }) => {
 
   const kind: 'file' | 'folder' = body.kind === 'folder' || files.length > 1 ? 'folder' : 'file';
   const rawName = typeof body.name === 'string' ? body.name.trim() : '';
-  const name = (rawName || files[0]!.name).replace(/[\u0000-\u001f\u007f]/g, '').slice(0, 180);
+  const name = (rawName || files[0]!.name).replace(/[\u0000-\u001f\u007f]/g, '').slice(0, 180).replace(/\p{Surrogate}/gu, '');
 
   const ttlHours = clampTtlHours(Number(body.ttlHours));
   const password = typeof body.password === 'string' ? body.password : '';
@@ -153,9 +147,14 @@ export const POST: APIRoute = async ({ request, locals, clientAddress }) => {
   await col.insertOne(session);
 
   // pre-allocate so chunks can be written at their final offsets, in parallel
-  await Promise.all(
-    files.map((file) => allocate(tempPath(file.blob), file.size).catch(() => undefined)),
-  );
+  try {
+    await Promise.all(files.map((file) => allocate(tempPath(file.blob), file.size)));
+  } catch (err) {
+    console.error('[kload] could not allocate upload:', err);
+    await removeDir(tempPath(dir)).catch(() => {});
+    await col.deleteOne({ uploadId });
+    return fail('El servidor no tiene espacio para esta subida.', 507);
+  }
 
   return ok({
     uploadId,

@@ -13,7 +13,5 @@ const handler: APIRoute = async ({ request, url, cookies }) => {
 };
 
 export const POST = handler;
-export const GET: APIRoute = async (context) => {
-  clearUser(context.cookies, isSecureRequest(context.request, context.url));
-  return context.redirect('/', 302);
-};
+// a plain link or an image on another site must not be able to sign anyone out
+export const GET: APIRoute = ({ redirect }) => redirect('/', 302);

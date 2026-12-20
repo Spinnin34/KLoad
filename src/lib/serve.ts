@@ -29,15 +29,35 @@ export function parseRange(header: string | null, size: number): { start: number
   return { start, end: Math.min(end, size - 1) };
 }
 
-export async function countDownload(slug: string): Promise<void> {
+/**
+ * Count this request as a download; false when none are left.
+ *
+ * Checking and counting are one database operation, so simultaneous requests
+ * cannot share the last one. Resuming at a later byte is still the same
+ * download, unless the bundle has a limit: those are served whole.
+ */
+export async function claimDownload(bundle: Bundle, request: Request): Promise<boolean> {
+  if (request.method !== 'GET') return true;
+  const range = request.headers.get('range');
+  if (bundle.maxDownloads == null && range && !/^bytes=0-/.test(range.trim())) return true;
+
   const col = await bundles();
-  await col.updateOne({ slug }, { $inc: { downloads: 1 } });
+  const { matchedCount } = await col.updateOne(
+    {
+      slug: bundle.slug,
+      $or: [{ maxDownloads: null }, { $expr: { $lt: ['$downloads', '$maxDownloads'] } }],
+    },
+    { $inc: { downloads: 1 } },
+  );
+  return matchedCount > 0;
 }
 
-const SAFE_INLINE = /^(image\/(png|jpeg|gif|webp|avif|svg\+xml)|video\/(mp4|webm)|audio\/(mpeg|ogg|wav|webm)|text\/plain|application\/pdf)$/;
+// no SVG: opened on this origin it could run scripts as whoever is signed in
+const SAFE_INLINE = /^(image\/(png|jpeg|gif|webp|avif)|video\/(mp4|webm)|audio\/(mpeg|ogg|wav|webm)|text\/plain|application\/pdf)$/;
 
 /** Stream one file out of a bundle, honouring Range requests. */
 export async function serveFile(
+  bundle: Bundle,
   file: BundleFile,
   request: Request,
   { inline = false }: { inline?: boolean } = {},
@@ -52,22 +72,22 @@ export async function serveFile(
   const headers = new Headers({
     'content-type': type,
     'content-disposition': contentDisposition(file.name, disposition),
-    'accept-ranges': 'bytes',
+    'accept-ranges': bundle.maxDownloads == null ? 'bytes' : 'none',
     'cache-control': 'private, max-age=0, must-revalidate',
     'x-content-type-options': 'nosniff',
   });
 
-  const range = parseRange(request.headers.get('range'), stat.size);
+  const range = bundle.maxDownloads == null ? parseRange(request.headers.get('range'), stat.size) : null;
   if (range) {
     headers.set('content-range', `bytes ${range.start}-${range.end}/${stat.size}`);
     headers.set('content-length', String(range.end - range.start + 1));
     if (request.method === 'HEAD') return new Response(null, { status: 206, headers });
-    return new Response(fileWebStream(abs, range.start, range.end), { status: 206, headers });
+    return new Response(fileWebStream(bundle.dir, abs, range.start, range.end), { status: 206, headers });
   }
 
   headers.set('content-length', String(stat.size));
   if (request.method === 'HEAD') return new Response(null, { status: 200, headers });
-  return new Response(fileWebStream(abs), { status: 200, headers });
+  return new Response(fileWebStream(bundle.dir, abs), { status: 200, headers });
 }
 
 /** Stream a whole bundle as a zip, built on the fly. */

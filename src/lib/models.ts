@@ -81,6 +81,10 @@ export interface UploadSession {
   /** abandoned-upload cutoff */
   staleAt: Date;
   finished: boolean;
+  /** set while one request is turning the upload into a bundle */
+  publishing?: boolean;
+  /** the answer already given, repeated if the browser missed it */
+  receipt?: Record<string, unknown>;
 }
 
 export interface SessionUser {

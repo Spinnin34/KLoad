@@ -46,8 +46,10 @@ loadDotEnv();
 
 const str = (key: string, fallback = '') => (process.env[key] ?? fallback).trim();
 const num = (key: string, fallback: number) => {
-  const v = Number(process.env[key]);
-  return Number.isFinite(v) ? v : fallback;
+  // panels pass unset variables as empty strings, and Number('') is 0
+  const raw = str(key);
+  const v = Number(raw);
+  return raw && Number.isFinite(v) ? v : fallback;
 };
 const bool = (key: string, fallback = false) => {
   const v = str(key).toLowerCase();

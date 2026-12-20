@@ -70,7 +70,7 @@ const clock = [left / 3600, (left / 60) % 60, left % 60].map((n) => String(Math.
     </div>
 
     <p class="caption">{live ? 'Se borra en' : 'Se acabó el tiempo'}</p>
-    <p class="giant time" aria-hidden="true" data-until={live?.expiresAt.toISOString()} data-ttl={live?.ttlHours}>
+    <p class="giant time" aria-hidden="true" data-left={live ? ms : undefined} data-ttl={live?.ttlHours}>
       {[...clock].map((char) => <i class:list={{ colon: char === ':' }}><b>{char}</b></i>)}
     </p>
   </main>

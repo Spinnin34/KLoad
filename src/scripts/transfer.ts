@@ -11,12 +11,28 @@ export interface Published {
   code: string;
   manage: string;
   expiresAt: string;
+  ttlHours: number;
   name: string;
   requireCode: boolean;
 }
 
 const PARALLEL = 4;
-const ATTEMPTS = 4;
+// about a minute in all: long enough to ride out a server restart
+const ATTEMPTS = 7;
+const PAUSES = [1000, 2000, 4000, 8000, 15_000, 30_000];
+
+const OFFLINE = 'Se ha cortado la conexión con el servidor. Inténtalo otra vez.';
+
+class Refused extends Error {
+  /** A 4xx will be refused again however often it is repeated. */
+  final: boolean;
+  constructor(message: string, status: number) {
+    super(message);
+    this.final = status >= 400 && status < 500 && status !== 408 && status !== 429;
+  }
+}
+
+const cancelled = () => new DOMException('cancelled', 'AbortError');
 
 /* ── reading a drop, folders included ── */
 
@@ -46,7 +62,8 @@ export async function readDrop(transfer: DataTransfer, cap: number): Promise<Ite
   const files = [...transfer.files];
   const out: Item[] = [];
   for (const entry of entries) await walk(entry, '', out, cap);
-  return out.length ? out : files.map((file) => ({ file, path: file.name }));
+  // a dropped folder also shows up in `files`, as something that cannot be read
+  return entries.length ? out : files.map((file) => ({ file, path: file.name }));
 }
 
 /* ── sending ── */
@@ -54,6 +71,7 @@ export async function readDrop(transfer: DataTransfer, cap: number): Promise<Ite
 export class Transfer {
   private live = new Set<XMLHttpRequest>();
   private stopped = false;
+  private wake = new Set<() => void>();
   private id = '';
 
   constructor(
@@ -70,7 +88,7 @@ export class Transfer {
     this.id = init.uploadId;
     if (this.stopped) {
       this.cancel();
-      throw new DOMException('cancelled', 'AbortError');
+      throw cancelled();
     }
 
     const tasks: Array<{ file: File; id: string; start: number; end: number }> = [];
@@ -95,36 +113,64 @@ export class Transfer {
       while (next < tasks.length && !this.stopped) {
         const index = next++;
         const task = tasks[index]!;
-        for (let attempt = 1; ; attempt += 1) {
+        await this.retry(async () => {
           try {
             await this.put(task, (bytes) => report(index, bytes));
             report(index, task.end - task.start);
-            break;
           } catch (error) {
             report(index, 0);
-            if (this.stopped || attempt === ATTEMPTS) throw error;
-            await new Promise((resolve) => setTimeout(resolve, 500 * 2 ** attempt));
+            throw error;
           }
-        }
+        });
       }
     };
 
     try {
       await Promise.all(Array.from({ length: PARALLEL }, worker));
-      if (this.stopped) throw new DOMException('cancelled', 'AbortError');
-      return await this.post(`/api/upload/finish?u=${this.id}`);
+      if (this.stopped) throw cancelled();
+      const published: Published = await this.retry(() => this.post(`/api/upload/finish?u=${this.id}`));
+      if (this.stopped) {
+        // cancelled a moment too late: take it down again
+        void fetch(`/api/bundle/${published.slug}`, {
+          method: 'DELETE', keepalive: true,
+          headers: { 'content-type': 'application/json', 'x-kload-manage': published.manage }, body: '{}',
+        }).catch(() => {});
+        throw cancelled();
+      }
+      return published;
     } catch (error) {
       const asked = this.stopped; // an aborted request also looks like a lost one
       this.cancel();
-      throw asked ? new DOMException('cancelled', 'AbortError') : error;
+      throw asked ? cancelled() : error;
     }
   }
 
   cancel(): void {
     this.stopped = true;
+    for (const wake of this.wake) wake();
     for (const xhr of this.live) xhr.abort();
     if (this.id) void fetch(`/api/upload/abort?u=${this.id}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}', keepalive: true }).catch(() => {});
     this.id = '';
+  }
+
+  private async retry<T>(run: () => Promise<T>): Promise<T> {
+    for (let attempt = 1; ; attempt += 1) {
+      try {
+        return await run();
+      } catch (error) {
+        if (this.stopped || attempt === ATTEMPTS || (error instanceof Refused && error.final)) throw error;
+        await new Promise<void>((resolve) => {
+          const done = () => {
+            clearTimeout(timer);
+            this.wake.delete(done);
+            resolve();
+          };
+          const timer = setTimeout(done, PAUSES[attempt - 1]);
+          this.wake.add(done); // cancelling does not wait for the pause to end
+        });
+        if (this.stopped) throw cancelled();
+      }
+    }
   }
 
   private async post(url: string, body?: unknown): Promise<any> {
@@ -132,9 +178,11 @@ export class Transfer {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify(body ?? {}),
+    }).catch(() => {
+      throw new Error(OFFLINE);
     });
     const data = await res.json().catch(() => null);
-    if (!res.ok || !data?.ok) throw new Error(data?.error ?? 'El servidor no responde. Inténtalo otra vez.');
+    if (!res.ok || !data?.ok) throw new Refused(data?.error ?? 'El servidor no responde. Inténtalo otra vez.', res.status);
     return data;
   }
 
@@ -151,8 +199,8 @@ export class Transfer {
         if (xhr.status === 200 && xhr.response?.ok) return resolve();
         const message = xhr.status
           ? `El servidor rechazó el fragmento (HTTP ${xhr.status}). Inténtalo otra vez.`
-          : 'Se ha cortado la subida. Comprueba tu conexión e inténtalo otra vez.';
-        reject(new Error(xhr.response?.error || message));
+          : OFFLINE;
+        reject(new Refused(xhr.response?.error || message, xhr.status));
       };
       xhr.send(task.file.slice(task.start, task.end));
     });

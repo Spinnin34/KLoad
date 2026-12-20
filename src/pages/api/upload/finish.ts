@@ -1,11 +1,12 @@
 import type { APIRoute } from 'astro';
+import fsp from 'node:fs/promises';
 import path from 'node:path';
 import { bundles, uploadSessions } from '~/lib/db';
 import { env } from '~/lib/env';
 import { newId } from '~/lib/ids';
 import { signPayload } from '~/lib/crypto';
 import { reserveIdentifiers } from '~/lib/bundles';
-import { fail, ok } from '~/lib/http';
+import { fail, ok, readJson, text } from '~/lib/http';
 import { blobPath, moveInto, removeDir, tempPath } from '~/lib/storage';
 import type { Bundle, BundleFile } from '~/lib/models';
 
@@ -26,15 +27,15 @@ function missingChunks(size: number, chunk: number, parts: number[]): number[] {
 export const POST: APIRoute = async ({ request, url }) => {
   let uploadId = url.searchParams.get('u') ?? '';
   if (!uploadId) {
-    const body = (await request.json().catch(() => ({}))) as { uploadId?: string };
-    uploadId = body.uploadId ?? '';
+    uploadId = text((await readJson<{ uploadId: string }>(request)).uploadId);
   }
   if (!uploadId) return fail('Falta el identificador de la subida.');
 
   const sessions = await uploadSessions();
   const session = await sessions.findOne({ uploadId });
   if (!session) return fail('Esta subida ya no existe.', 410);
-  if (session.finished) return fail('Esta subida ya se completó.', 409);
+  // the first answer may have been lost on the way; give the same one
+  if (session.finished) return session.receipt ? ok(session.receipt) : fail('Esta subida ya se completó.', 409);
 
   /* ── verify the payload is whole ── */
   const incomplete: Array<{ path: string; missing: number }> = [];
@@ -46,14 +47,23 @@ export const POST: APIRoute = async ({ request, url }) => {
     return fail('Faltan fragmentos por subir.', 409, { incomplete });
   }
 
-  /* ── publish ── */
+  /* ── publish, once ── */
   const { slug, code } = await reserveIdentifiers();
   const dir = newId(16);
+  const claim = await sessions.updateOne(
+    { uploadId, finished: false, publishing: { $ne: true } },
+    { $set: { publishing: true } },
+  );
+  if (!claim.modifiedCount) return fail('La subida se está terminando de guardar.', 503);
+
 
   try {
+    // a fresh date: until it is in the database, an old one looks like a stray
+    await fsp.utimes(tempPath(session.dir), new Date(), new Date());
     await moveInto(tempPath(session.dir), blobPath(dir));
   } catch (err) {
     console.error('[kload] could not move upload into storage:', err);
+    await sessions.updateOne({ uploadId }, { $set: { publishing: false } });
     return fail('No se pudo guardar la subida.', 500);
   }
 
@@ -95,13 +105,12 @@ export const POST: APIRoute = async ({ request, url }) => {
     await col.insertOne(bundle);
   } catch (err) {
     await removeDir(blobPath(dir));
+    await sessions.deleteOne({ uploadId });
     console.error('[kload] bundle insert failed:', err);
     return fail('No se pudo registrar la subida.', 500);
   }
 
-  await sessions.updateOne({ uploadId }, { $set: { finished: true, files: [] } });
-
-  return ok({
+  const receipt = {
     slug,
     code,
     url: `${env.siteUrl}/d/${slug}`,
@@ -115,5 +124,10 @@ export const POST: APIRoute = async ({ request, url }) => {
     totalSize: bundle.totalSize,
     hasPassword: bundle.hasPassword,
     requireCode: bundle.requireCode,
-  });
+  };
+  await sessions.updateOne(
+    { uploadId },
+    { $set: { finished: true, files: [], receipt, staleAt: new Date(Date.now() + 60 * 60 * 1000) } },
+  );
+  return ok(receipt);
 };

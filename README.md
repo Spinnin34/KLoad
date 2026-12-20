@@ -16,7 +16,7 @@ Astro 5 (SSR, adaptador Node)  ·  Bun  ·  MongoDB (solo metadatos)  ·  blobs 
   escriben directamente en su posición final del disco, cuatro a la vez.
   Nada se guarda en memoria, así que una carpeta de 20 GB va igual de
   cómoda que una foto de 2 MB.
-- **Aguanta cortes breves.** Cada fragmento se reintenta hasta 4 veces. Si se
+- **Aguanta cortes breves.** Cada fragmento se reintenta durante un minuto. Si se
   cierra la pestaña, la subida empieza de nuevo.
 - **Carpetas de verdad.** Arrástralas con toda su estructura; se descargan
   como zip con las subcarpetas intactas, o archivo a archivo.

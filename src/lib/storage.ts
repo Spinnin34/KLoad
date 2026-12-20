@@ -37,7 +37,7 @@ export function sanitizeRelPath(input: string, fallback = 'file'): string {
   const safe = parts.map((segment) => (reserved.test(segment.split('.')[0]) ? `_${segment}` : segment));
 
   // keep paths comfortably below filesystem limits
-  const joined = safe.join('/').slice(0, 400);
+  const joined = safe.join('/').slice(0, 400).replace(/\p{Surrogate}/gu, '');
   return joined || fallback;
 }
 
@@ -93,8 +93,13 @@ export async function writeChunkAt(
         await reader.cancel('chunk too large').catch(() => {});
         throw new ChunkTooLarge();
       }
-      await handle.write(value, 0, value.byteLength, cursor);
-      cursor += value.byteLength;
+      // a nearly full disk may take only part of a write
+      for (let sent = 0; sent < value.byteLength; ) {
+        const { bytesWritten } = await handle.write(value, sent, value.byteLength - sent, cursor);
+        if (!bytesWritten) throw new Error('disk refused the write');
+        sent += bytesWritten;
+        cursor += bytesWritten;
+      }
     }
   } finally {
     await handle.close();
@@ -148,13 +153,32 @@ export async function dirSize(absPath: string): Promise<number> {
   return total;
 }
 
+/* Directories being sent right now. The janitor waits for them, so a download
+   that started in time is never cut short by its own expiry. */
+const busy = new Map<string, { count: number; since: number }>();
+const LONGEST_DOWNLOAD = 12 * 60 * 60 * 1000;
+
+export function isBusy(dir: string): boolean {
+  const entry = busy.get(dir);
+  return !!entry && Date.now() - entry.since < LONGEST_DOWNLOAD;
+}
+
+function hold(dir: string, stream: Readable): void {
+  busy.set(dir, { count: (busy.get(dir)?.count ?? 0) + 1, since: Date.now() });
+  stream.once('close', () => {
+    const entry = busy.get(dir);
+    if (entry && (entry.count -= 1) <= 0) busy.delete(dir);
+  });
+}
+
 /** A single file, optionally a byte range, as a web stream. */
-export function fileWebStream(absPath: string, start?: number, end?: number): ReadableStream<Uint8Array> {
+export function fileWebStream(dir: string, absPath: string, start?: number, end?: number): ReadableStream<Uint8Array> {
   const node = fs.createReadStream(absPath, {
     start,
     end,
     highWaterMark: 1024 * 1024,
   });
+  hold(dir, node);
   return Readable.toWeb(node) as ReadableStream<Uint8Array>;
 }
 
@@ -176,7 +200,9 @@ export async function zipWebStream(bundle: Bundle): Promise<ReadableStream<Uint8
     const abs = blobPath(file.blob);
     if (fs.existsSync(abs)) archive.file(abs, { name: file.path });
   }
-  void archive.finalize();
+  hold(bundle.dir, archive as unknown as Readable);
+  // a visitor who closes the tab destroys the archive; that is not a crash
+  archive.finalize().catch(() => {});
   return Readable.toWeb(archive as unknown as Readable) as ReadableStream<Uint8Array>;
 }
 

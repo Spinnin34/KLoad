@@ -27,6 +27,7 @@ let items: Item[] = [];
 let hours = cfg.hours;
 let transfer: Transfer | null = null;
 let result: Published | null = null;
+let ends = 0; // by this device's own clock, which may well be wrong
 
 const setFlood = (level: number) => scene.fill(level);
 
@@ -136,8 +137,10 @@ function paintHours(value: number) {
 function add(incoming: Item[]) {
   if (state === 'send' || !incoming.length) return;
   if (state === 'done') restart();
-  const known = new Set(items.map((item) => item.path));
-  items.push(...incoming.filter((item) => !known.has(item.path)));
+  // same name is not same file: every pasted screenshot is called image.png
+  const key = ({ path, file }: Item) => `${path}|${file.size}|${file.lastModified}`;
+  const known = new Set(items.map(key));
+  items.push(...incoming.filter((item) => !known.has(key(item))));
   if (items.length > cfg.maxFiles) {
     items.length = cfg.maxFiles;
     say(`Caben ${cfg.maxFiles} archivos por envío. El resto se ha quedado fuera.`);
@@ -214,7 +217,11 @@ addEventListener('drop', async (event) => {
   event.preventDefault();
   depth = 0;
   dragging(false);
-  if (event.dataTransfer) add(await readDrop(event.dataTransfer, cfg.maxFiles));
+  if (!event.dataTransfer || !hasFiles(event) || state === 'send') return;
+  // one more than fits, so `add` can tell that something was left out
+  const dropped = await readDrop(event.dataTransfer, cfg.maxFiles + 1);
+  if (dropped.length) add(dropped);
+  else say('Esa carpeta está vacía.');
 });
 addEventListener('paste', (event) => {
   const files = [...(event.clipboardData?.files ?? [])];
@@ -255,9 +262,14 @@ range.addEventListener('input', () => {
   el('turn').classList.add('is-off');
   paintHours(Number(range.value));
 });
+// a mouse wheel moves in big steps and a trackpad in many tiny ones
+let rolled = 0;
 range.addEventListener('wheel', (event) => {
   event.preventDefault();
-  paintHours(clamp(hours + (event.deltaY < 0 ? 1 : -1)));
+  rolled += event.deltaMode ? event.deltaY * 40 : event.deltaY;
+  if (Math.abs(rolled) < 40) return;
+  paintHours(clamp(hours + (rolled < 0 ? 1 : -1)));
+  rolled = 0;
 }, { passive: false });
 
 /* ── password ── */
@@ -311,6 +323,7 @@ app.querySelector('form')!.addEventListener('submit', async (event) => {
 
   try {
     result = await transfer.run();
+    ends = Date.now() + result.ttlHours * 3_600_000;
     await progress.complete();
     finish();
   } catch (error) {
@@ -332,9 +345,9 @@ addEventListener('beforeunload', (event) => {
 
 const left = () => {
   if (!result) return;
-  const ms = new Date(result.expiresAt).getTime() - Date.now();
+  const ms = ends - Date.now();
   if (ms <= 0) return restart();
-  el('left').textContent = `Se borra en ${formatDuration(ms + 59_000)}`;
+  el('left').textContent = `Se borra en ${formatDuration(Math.ceil(ms / 60_000) * 60_000)}`;
 };
 setInterval(left, 20_000);
 

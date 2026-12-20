@@ -13,14 +13,24 @@ export const fail = (message: string, status = 400, extra: Record<string, unknow
 
 export const ok = (data: Record<string, unknown> = {}) => json({ ok: true, ...data });
 
+/** A JSON object body, or an empty one for anything else a client may send. */
+export async function readJson<T extends object>(request: Request): Promise<Partial<T>> {
+  const body: unknown = await request.json().catch(() => null);
+  return body && typeof body === 'object' && !Array.isArray(body) ? (body as Partial<T>) : {};
+}
+
+export const text = (value: unknown): string => (typeof value === 'string' ? value : '');
+
 export function clientIp(request: Request, fallback?: string | null): string {
   if (env.trustProxy) {
-    const forwarded = request.headers.get('x-forwarded-for');
-    if (forwarded) return forwarded.split(',')[0]!.trim();
-    const real = request.headers.get('x-real-ip');
-    if (real) return real.trim();
     const cf = request.headers.get('cf-connecting-ip');
     if (cf) return cf.trim();
+    const real = request.headers.get('x-real-ip');
+    if (real) return real.trim();
+    // the proxy appends the address it saw; anything before it was sent by the
+    // client and could be made up to dodge the rate limits
+    const forwarded = request.headers.get('x-forwarded-for');
+    if (forwarded) return forwarded.split(',').at(-1)!.trim();
   }
   return fallback || '0.0.0.0';
 }
@@ -61,7 +71,8 @@ export function rateLimit(key: string, capacity: number, perSeconds: number): bo
 
 /** RFC 5987 + plain fallback, so unicode filenames survive every browser. */
 export function contentDisposition(filename: string, type: 'attachment' | 'inline' = 'attachment'): string {
-  const plain = filename.replace(/["\\\r\n]/g, '_');
-  const encoded = encodeURIComponent(filename).replace(/['()*]/g, (c) => '%' + c.charCodeAt(0).toString(16));
+  // headers only carry ASCII; half an emoji cannot be encoded at all
+  const plain = filename.replace(/[^\x20-\x7e]+|["\\]/g, '_');
+  const encoded = encodeURIComponent(filename.replace(/\p{Surrogate}/gu, '')).replace(/['()*]/g, (c) => '%' + c.charCodeAt(0).toString(16));
   return `${type}; filename="${plain}"; filename*=UTF-8''${encoded}`;
 }

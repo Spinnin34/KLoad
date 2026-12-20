@@ -162,3 +162,29 @@ describe('formatting', () => {
     expect(formatDuration(24 * 3600_000)).toBe('24 h');
   });
 });
+
+describe('downloads in progress', () => {
+  test('hold their directory until the stream closes, finished or abandoned', async () => {
+    const { fileWebStream, isBusy } = await import('../src/lib/storage');
+    const settle = () => new Promise((resolve) => setTimeout(resolve, 50));
+
+    const whole = fileWebStream('dir-a', import.meta.path);
+    expect(isBusy('dir-a')).toBe(true);
+    await new Response(whole).arrayBuffer();
+    await settle();
+    expect(isBusy('dir-a')).toBe(false);
+
+    const dropped = fileWebStream('dir-b', import.meta.path);
+    await dropped.cancel();
+    await settle();
+    expect(isBusy('dir-b')).toBe(false);
+  });
+});
+
+describe('download names', () => {
+  test('always fit in a header', async () => {
+    const { contentDisposition } = await import('../src/lib/http');
+    expect(contentDisposition('写真.txt')).toMatch(/^attachment; filename="_\.txt"/);
+    expect(() => new Headers({ a: contentDisposition('roto\ud83c.txt') })).not.toThrow();
+  });
+});

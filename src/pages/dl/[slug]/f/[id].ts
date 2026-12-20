@@ -1,7 +1,7 @@
 import type { APIRoute } from 'astro';
 import { findBySlug, isDepleted, isUnlocked } from '~/lib/bundles';
 import { ipHashOf, rateLimit } from '~/lib/http';
-import { countDownload, serveFile } from '~/lib/serve';
+import { claimDownload, serveFile } from '~/lib/serve';
 
 export const prerender = false;
 
@@ -23,9 +23,9 @@ const handler: APIRoute = async ({ params, request, url, cookies, redirect, clie
   const file = bundle.files.find((candidate) => candidate.id === id);
   if (!file) return new Response('Archivo no encontrado.', { status: 404 });
 
-  if (request.method === 'GET' && !request.headers.get('range')) await countDownload(slug);
+  if (!(await claimDownload(bundle, request))) return new Response('Este enlace agotó sus descargas.', { status: 410 });
 
-  return serveFile(file, request, { inline: url.searchParams.has('view') });
+  return serveFile(bundle, file, request, { inline: url.searchParams.has('view') });
 };
 
 export const GET = handler;

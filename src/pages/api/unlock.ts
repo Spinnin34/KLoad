@@ -2,7 +2,7 @@ import type { APIRoute } from 'astro';
 import { checkPassword, findBySlug, isDepleted, isUnlocked, publicView } from '~/lib/bundles';
 import { normalizeCode } from '~/lib/ids';
 import { safeEqual } from '~/lib/crypto';
-import { fail, ipHashOf, isSecureRequest, json, rateLimit } from '~/lib/http';
+import { fail, ipHashOf, isSecureRequest, json, rateLimit, readJson, text } from '~/lib/http';
 import { grantAccess, hasGrant } from '~/lib/session';
 import type { GateFlag } from '~/lib/session';
 
@@ -12,12 +12,8 @@ export const prerender = false;
 export const POST: APIRoute = async ({ request, url, cookies, clientAddress }) => {
   const ipHash = ipHashOf(request, clientAddress);
 
-  const body = (await request.json().catch(() => ({}))) as {
-    slug?: string;
-    password?: string;
-    code?: string;
-  };
-  const slug = (body.slug ?? '').trim();
+  const body = await readJson<{ slug: string; password: string; code: string }>(request);
+  const slug = text(body.slug).trim();
   if (!slug) return fail('Falta el enlace.');
 
   if (!rateLimit(`unlock:${ipHash}:${slug}`, 10, 60)) {
@@ -30,13 +26,13 @@ export const POST: APIRoute = async ({ request, url, cookies, clientAddress }) =
   const cleared: GateFlag[] = [];
 
   if (bundle.requireCode && !hasGrant(cookies, slug, ['c'])) {
-    const given = normalizeCode(body.code ?? '');
+    const given = normalizeCode(text(body.code));
     if (given && safeEqual(given, bundle.code)) cleared.push('c');
     else return fail('Código incorrecto.', 403, { gate: 'code' });
   }
 
   if (bundle.hasPassword) {
-    const password = body.password ?? '';
+    const password = text(body.password);
     if (!password) return fail('Falta la contraseña.', 422, { gate: 'password' });
     if (await checkPassword(bundle, password)) cleared.push('p');
     else return fail('Contraseña incorrecta.', 403, { gate: 'password' });

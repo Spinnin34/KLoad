@@ -15,14 +15,19 @@ const water = (gone: number) => {
   scene.rest(ceiling(), (innerHeight - bottom + 6 + gone * (height * 0.86 - 6)) / innerHeight);
 };
 
-if (time.dataset.until) {
-  const until = new Date(time.dataset.until).getTime();
+if (time.dataset.left) {
+  // counted from what the server says is left: the visitor's clock may be wrong
+  const until = Date.now() + Number(time.dataset.left);
   const total = Number(time.dataset.ttl) * 3_600_000;
   const cells = [...time.querySelectorAll('i')];
   const gone = () => Math.max(0, Math.min(1, 1 - (until - Date.now()) / total));
   const tick = () => {
     const ms = until - Date.now();
-    if (ms <= 0) return location.reload();
+    if (ms <= 0) {
+      // a download that started in time is allowed to finish
+      setTimeout(abort ? tick : () => location.reload(), 1200);
+      return;
+    }
     const left = Math.floor(ms / 1000);
     const text = [left / 3600, (left / 60) % 60, left % 60]
       .map((n) => String(Math.floor(n)).padStart(2, '0'))
@@ -109,6 +114,7 @@ get?.addEventListener('click', async (event) => {
   progress.begin('top', get.dataset.name!);
   try {
     const res = await fetch(get.href, { signal: abort.signal });
+    if (res.status === 429) throw new Error('Demasiadas descargas seguidas. Espera un minuto.');
     // a gate or an error page is not the file
     if (!res.ok || !res.body || res.redirected) throw new Error('El archivo ya no está disponible.');
 

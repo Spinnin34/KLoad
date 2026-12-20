@@ -1,7 +1,7 @@
 import type { APIRoute } from 'astro';
 import { bundles } from '~/lib/db';
 import { verifyPayload } from '~/lib/crypto';
-import { fail, ok } from '~/lib/http';
+import { fail, ok, readJson, text } from '~/lib/http';
 import { blobPath, removeDir } from '~/lib/storage';
 
 export const prerender = false;
@@ -19,8 +19,7 @@ export const DELETE: APIRoute = async ({ params, request, locals, url }) => {
   const token =
     url.searchParams.get('t') ??
     request.headers.get('x-kload-manage') ??
-    ((await request.json().catch(() => ({}))) as { manage?: string }).manage ??
-    '';
+    text((await readJson<{ manage: string }>(request)).manage);
 
   const claim = verifyPayload<{ slug: string }>(token);
   const col = await bundles();

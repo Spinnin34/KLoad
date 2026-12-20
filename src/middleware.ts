@@ -12,7 +12,7 @@ export const onRequest = defineMiddleware(async (context, next) => {
 
   const response = await next();
 
-  if (context.locals.user || context.url.pathname.startsWith('/api/auth/')) {
+  if (context.locals.user || /^\/(api\/auth|d)\//.test(context.url.pathname)) {
     response.headers.set('cache-control', 'private, no-store');
   }
   response.headers.set('x-content-type-options', 'nosniff');

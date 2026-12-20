@@ -1,7 +1,7 @@
 import type { APIRoute } from 'astro';
 import { findBySlug, isDepleted, isUnlocked } from '~/lib/bundles';
 import { ipHashOf, rateLimit } from '~/lib/http';
-import { countDownload, serveFile, serveZip } from '~/lib/serve';
+import { claimDownload, serveFile, serveZip } from '~/lib/serve';
 
 export const prerender = false;
 
@@ -26,10 +26,10 @@ const handler: APIRoute = async ({ params, request, cookies, redirect, clientAdd
   // locked bundles send the visitor back to the gate instead of leaking bytes
   if (!isUnlocked(cookies, bundle)) return redirect(`/d/${slug}`, 302);
 
-  if (request.method === 'GET') await countDownload(slug);
+  if (!(await claimDownload(bundle, request))) return new Response('Este enlace agotó sus descargas.', { status: 410 });
 
   if (bundle.kind === 'file' && bundle.files.length === 1) {
-    return serveFile(bundle.files[0]!, request);
+    return serveFile(bundle, bundle.files[0]!, request);
   }
   return serveZip(bundle, request);
 };

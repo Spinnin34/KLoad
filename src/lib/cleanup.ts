@@ -15,7 +15,7 @@ import fsp from 'node:fs/promises';
 import path from 'node:path';
 import { bundles, uploadSessions } from './db';
 import { env } from './env';
-import { blobPath, dirSize, ensureDirs, removeDir, tempPath } from './storage';
+import { blobPath, dirSize, ensureDirs, isBusy, removeDir, tempPath } from './storage';
 
 let timer: ReturnType<typeof setInterval> | null = null;
 let running = false;
@@ -51,6 +51,7 @@ export async function sweep(): Promise<SweepReport> {
     .toArray();
 
   for (const bundle of dead) {
+    if (isBusy(bundle.dir)) continue; // already unreachable; erased once it has been sent
     await removeDir(blobPath(bundle.dir));
     await col.deleteOne({ _id: bundle._id });
     report.expired += 1;
@@ -69,10 +70,10 @@ export async function sweep(): Promise<SweepReport> {
     await sessions.deleteOne({ _id: session._id });
     report.abandoned += 1;
   }
-  // finished sessions are only a receipt; drop them after an hour
+  // finished sessions are only a receipt, kept for an hour in case it is asked for again
   await sessions.deleteMany({
     finished: true,
-    createdAt: { $lte: new Date(now.getTime() - 60 * 60 * 1000) },
+    staleAt: { $lte: now },
   });
 
   /* 3 ── stray blob directories with no bundle behind them */

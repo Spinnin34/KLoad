@@ -29,7 +29,7 @@ export function begin(side: 'top' | 'bottom', name: string): void {
   let last = 0;
   const frame = (now: number) => {
     if (!running) return;
-    const dt = last ? Math.min(0.05, (now - last) / 1000) : 0.016;
+    const dt = last ? Math.min(1, (now - last) / 1000) : 0.016;
     last = now;
     const before = Math.floor(shown / 25);
     const gap = goal - shown;
@@ -64,9 +64,16 @@ function paint(): void {
   if (running) document.title = `${whole}% ${title}`;
 }
 
+function jump(): void {
+  shown = goal;
+  paint();
+  scene.fill(shown / 100);
+}
+
 /** 100 is only ever shown once the other side has confirmed. */
 export function update(ratio: number): void {
   goal = Math.min(99, Math.max(goal, Math.floor(ratio * 100)));
+  if (document.hidden && running) jump(); // the tab title is all there is to see
 }
 
 export function note(text: string): void {
@@ -78,7 +85,15 @@ const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 export async function complete(): Promise<void> {
   goal = 100;
   part('cancel').hidden = true;
-  await new Promise<void>((resolve) => (reached = resolve));
+  if (document.hidden) {
+    // frames do not run in a background tab, so nothing here may wait for one
+    jump();
+    return end();
+  }
+  // the browser may be starving this page of frames: the result cannot wait on that
+  await Promise.race([new Promise<void>((resolve) => (reached = resolve)), wait(2500)]);
+  reached = null;
+  jump();
   scene.stream(false);
   navigator.vibrate?.(18);
   await wait(reduced() ? 300 : 520);
@@ -92,7 +107,7 @@ export async function complete(): Promise<void> {
         { duration: 520, delay: i * 70, easing: 'cubic-bezier(0.76,0,0.18,1)', fill: 'forwards' },
       ),
     );
-    await gone.at(-1)!.finished;
+    await Promise.race([gone.at(-1)!.finished, wait(1200)]);
     setTimeout(() => { // once the view has faded
       for (const animation of gone) animation.cancel();
       for (const digit of next) digit.style.visibility = '';

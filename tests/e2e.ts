@@ -47,7 +47,12 @@ class Jar {
     const res = await fetch(`${BASE}${path}`, {
       ...init,
       redirect: 'manual',
-      headers: this.headers((init.headers as Record<string, string>) ?? {}),
+      // the built server refuses anything that could be a cross-site form, so
+      // every write names its type, as the site's own scripts do
+      headers: this.headers({
+        ...(init.method && init.method !== 'GET' ? { 'content-type': 'application/json' } : {}),
+        ...(init.headers as Record<string, string>),
+      }),
     });
     this.absorb(res);
     return res;
@@ -358,6 +363,43 @@ console.log('\njanitor');
   check('it is gone from mongo', (await col.countDocuments({ slug: body.slug })) === 0);
 
   await client.close();
+}
+
+/* things that once broke */
+console.log('\nregressions');
+{
+  const bytes = randomBytes(64);
+  const json = { 'content-type': 'application/json' };
+  const jar = new Jar();
+
+  const odd = await upload(jar, [{ path: '写真🎉.txt', bytes }]);
+  const named = await jar.fetch(`/dl/${odd.body.slug}`);
+  check('a name outside latin-1 downloads', named.status === 200
+    && named.headers.get('content-disposition')!.includes("filename*=UTF-8''%E5%86%99"), String(named.status));
+  await named.arrayBuffer();
+
+  const last = await upload(jar, [{ path: 'uno.bin', bytes }], { maxDownloads: 1 });
+  const rush = await Promise.all([1, 2, 3, 4, 5].map(async () => {
+    const res = await jar.fetch(`/dl/${last.body.slug}`);
+    await res.arrayBuffer();
+    return res.status;
+  }));
+  check('only one of five simultaneous requests gets the last download', rush.filter((x) => x === 200).length === 1, rush.join());
+
+  const svg = await upload(jar, [{ path: 'a.svg', bytes, type: 'image/svg+xml' }]);
+  const svgFile = /\/f\/([0-9a-f]+)/.exec(await (await jar.fetch(`/d/${svg.body.slug}`)).text())?.[1];
+  const id = svgFile ?? ((await (await jar.fetch('/api/resolve', { method: 'POST', headers: json, body: JSON.stringify({ code: svg.body.code }) })).json()) as any).bundle.files[0].id;
+  const inline = await jar.fetch(`/dl/${svg.body.slug}/f/${id}?view`);
+  check('an SVG never opens inside the site', inline.headers.get('content-disposition')!.startsWith('attachment'));
+  await inline.arrayBuffer();
+
+  const junk = await Promise.all(['/api/resolve', '/api/unlock', '/api/upload/init'].map(async (url) =>
+    (await jar.fetch(url, { method: 'POST', headers: json, body: 'null' })).status));
+  check('a nonsense body is refused, not a crash', junk.every((x) => x >= 400 && x < 500), junk.join());
+
+  const page = await (await jar.fetch(`/d/${odd.body.slug}`)).text();
+  // Astro's prefetcher ships as page.<hash>.js
+  check('download links are never prefetched', !/_astro\/page\.[\w-]+\.js/.test(page));
 }
 
 /* teardown — leave the panel's database exactly as we found it */

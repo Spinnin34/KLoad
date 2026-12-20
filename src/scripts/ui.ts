@@ -48,9 +48,3 @@ for (const type of ['pointerover', 'pointerout'] as const) {
     button.style.setProperty('--y', `${event.clientY - box.top}px`);
   });
 }
-
-const authError = new URLSearchParams(location.search).get('auth_error');
-if (authError) {
-  say('No se ha podido iniciar sesión. Inténtalo otra vez.');
-  history.replaceState(null, '', location.pathname);
-}

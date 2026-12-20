@@ -12,7 +12,8 @@ export default defineConfig({
     host: process.env.HOST || '0.0.0.0',
     port: Number(process.env.PORT || process.env.SERVER_PORT || 4321),
   },
-  prefetch: { prefetchAll: true, defaultStrategy: 'viewport' },
+  // never prefetch links: on the download page every link is a whole file
+  prefetch: false,
   compressHTML: true,
   build: { inlineStylesheets: 'always' },
   devToolbar: { enabled: false },

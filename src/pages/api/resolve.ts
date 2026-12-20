@@ -1,7 +1,7 @@
 import type { APIRoute } from 'astro';
 import { findByCode, isDepleted, publicView } from '~/lib/bundles';
 import { normalizeCode } from '~/lib/ids';
-import { fail, ipHashOf, isSecureRequest, json, rateLimit } from '~/lib/http';
+import { fail, ipHashOf, isSecureRequest, json, rateLimit, readJson, text } from '~/lib/http';
 import { grantAccess } from '~/lib/session';
 
 export const prerender = false;
@@ -19,8 +19,8 @@ export const POST: APIRoute = async ({ request, url, cookies, clientAddress }) =
     return fail('Demasiados intentos. Espera un minuto.', 429);
   }
 
-  const body = (await request.json().catch(() => ({}))) as { code?: string };
-  const code = normalizeCode(body.code ?? '');
+  const body = await readJson<{ code: string }>(request);
+  const code = normalizeCode(text(body.code));
   if (!code) return fail('El código son 6 letras.', 422);
 
   const bundle = await findByCode(code);
