@@ -10,6 +10,7 @@ stop_web() {
 }
 trap 'stop_web; exit 0' TERM INT
 echo "KLoad $current • watching main"
+(sleep 3 && bun scripts/health.mjs) &
 while kill -0 "$web" 2>/dev/null; do
   for i in {1..18}; do
     sleep 5
@@ -30,3 +31,4 @@ while kill -0 "$web" 2>/dev/null; do
   fi
 done
 wait "$web"
+

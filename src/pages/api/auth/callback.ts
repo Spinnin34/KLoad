@@ -1,5 +1,5 @@
 import type { APIRoute } from 'astro';
-import { authConfigured } from '~/lib/env';
+import { authConfigured, env } from '~/lib/env';
 import { type Flow, resolveUser } from '~/lib/oidc';
 import { safeEqual, verifyPayload } from '~/lib/crypto';
 import { isSecureRequest } from '~/lib/http';
@@ -17,7 +17,7 @@ const bail = (reason: string) => new Response(null, {
 export const GET: APIRoute = async ({ request, url, cookies }) => {
   if (!authConfigured) return bail('sso_disabled');
 
-  const secure = isSecureRequest(request, url);
+  const secure = env.siteUrl.startsWith('https://') || isSecureRequest(request, url);
   const flow = verifyPayload<Flow>(cookies.get(FLOW_COOKIE)?.value);
   cookies.delete(FLOW_COOKIE, { path: '/', secure });
 
@@ -42,3 +42,4 @@ export const GET: APIRoute = async ({ request, url, cookies }) => {
     headers: { location: next, 'cache-control': 'no-store' },
   });
 };
+

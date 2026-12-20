@@ -20,7 +20,7 @@ export const GET: APIRoute = async ({ request, url, cookies, redirect }) => {
     path: '/',
     httpOnly: true,
     sameSite: 'lax',
-    secure: isSecureRequest(request, url),
+    secure: env.siteUrl.startsWith('https://') || isSecureRequest(request, url),
     maxAge: 600,
   });
 
@@ -32,3 +32,4 @@ export const GET: APIRoute = async ({ request, url, cookies, redirect }) => {
 };
 
 export { FLOW_COOKIE };
+
