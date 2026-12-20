@@ -1,0 +1,102 @@
+---
+import '@fontsource-variable/archivo/wdth.css';
+import font from '@fontsource-variable/archivo/files/archivo-latin-wdth-normal.woff2?url';
+import '~/styles/global.css';
+import { env } from '~/lib/env';
+
+interface Props { title?: string; noindex?: boolean }
+const { title = 'KLoad: archivos que se borran solos', noindex = false } = Astro.props;
+const description = 'Sube un archivo o una carpeta, elige cuántas horas dura y compártelo con 6 letras.';
+const { user, ssoReady } = Astro.locals;
+const path = Astro.url.pathname;
+---
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>{title}</title>
+    <meta name="description" content={description} />
+    <meta name="theme-color" content="#070707" />
+    {noindex && <meta name="robots" content="noindex, nofollow" />}
+    <meta property="og:title" content={title} />
+    <meta property="og:description" content={description} />
+    <link rel="icon" href="/favicon.ico" sizes="32x32" />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <link rel="preload" href={font} as="font" type="font/woff2" crossorigin />
+  </head>
+  <body>
+    <div class="screen" data-screen>
+      <header class="top">
+        <div class="brand">
+        <a class="logo" href="/" aria-label="KLoad, inicio">
+          <svg viewBox="-16 -16 32 32" aria-hidden="true">
+            <circle r="7.5" fill="none" stroke="currentColor" stroke-width="15" pathLength="24" />
+          </svg>
+          kload
+        </a>
+        <small>Powered by Karmancos Studio</small>
+        </div>
+        <nav>
+          {user ? (
+            <details class="account">
+              <summary aria-label={`Cuenta de ${user.name}`}>
+                {user.name.slice(0, 1).toUpperCase()}
+                {user.picture && <img src={user.picture} alt="" width="36" height="36" referrerpolicy="no-referrer" />}
+              </summary>
+              <div>
+                <strong>{user.name}</strong>
+                <a class="link" href="/mis-subidas">Mis subidas</a>
+                <form method="post" action="/api/auth/logout"><button class="link">Cerrar sesión</button></form>
+              </div>
+            </details>
+          ) : ssoReady && (
+            <a data-astro-prefetch="false" class="link" title={`Entrar con ${env.auth.providerName}`} href={`/api/auth/login?next=${encodeURIComponent(path)}`}>Entrar</a>
+          )}
+        </nav>
+      </header>
+      <slot />
+    </div>
+    <p class="strip" id="strip" role="status"></p>
+    <script>
+      import { say } from '~/scripts/ui';
+      const menu = document.querySelector<HTMLDetailsElement>('.account');
+      if (menu) {
+        const image = menu.querySelector('img');
+        if (image?.complete && !image.naturalWidth) image.remove();
+        image?.addEventListener('error', () => image.remove());
+        document.addEventListener('click', e => {
+          if (!menu.contains(e.target as Node)) menu.open = false;
+        });
+        document.addEventListener('keydown', e => {
+          if (e.key === 'Escape' && menu.open) {
+            menu.open = false;
+            menu.querySelector('summary')?.focus();
+          }
+        });
+      }
+      if (new URLSearchParams(location.search).has('auth_error')) {
+        say('No se pudo iniciar sesión. Vuelve a intentarlo.');
+        history.replaceState(null, '', location.pathname);
+      }
+    </script>
+  </body>
+</html>
+<style>
+  .account { position: relative; }
+  summary {
+    display: grid; place-items: center; position: relative; cursor: pointer;
+    width: 36px; height: 36px; border-radius: 10px; overflow: hidden;
+    background: var(--red); color: var(--black); font-weight: 800;
+  }
+  summary::-webkit-details-marker { display: none; }
+  summary img { position: absolute; inset: 0; object-fit: cover; }
+  .account div {
+    position: absolute; right: 0; top: calc(100% + .6rem);
+    display: grid; justify-items: start; gap: 1rem; width: 12rem;
+    padding: 1rem; background: var(--black); border: 1px solid var(--rule); border-radius: 12px;
+  }
+  strong { max-width: 100%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+</style>
+

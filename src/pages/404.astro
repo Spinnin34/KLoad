@@ -1,0 +1,35 @@
+---
+import Layout from '~/layouts/Layout.astro';
+import Water from '~/components/Water.astro';
+---
+<Layout title="No existe, KLoad" noindex>
+  <main class="tide">
+    <div class="tide__body">
+      <div class="tide__main enter">
+        <h1 class="name">Aquí no hay nada</h1>
+        <p class="tide__text">Esta dirección no existe.</p>
+        <div><a class="btn" href="/">Ir al inicio</a></div>
+      </div>
+    </div>
+    <p class="giant" aria-hidden="true" data-giant>404</p>
+  </main>
+  <Water />
+  <script>
+    import { ceiling, scene } from '~/scripts/scene';
+    const giant = document.querySelector<HTMLElement>('[data-giant]')!;
+    const water = () => {
+      const { bottom, height } = giant.getBoundingClientRect();
+      scene.rest(ceiling(), (innerHeight - bottom + height * 0.3) / innerHeight);
+    };
+    water();
+    addEventListener('resize', water);
+    scene.drip({
+      x: () => {
+        const box = giant.getBoundingClientRect();
+        return box.left > innerWidth / 2 ? innerWidth * 0.5 : box.left + box.width * 1.35;
+      },
+      phase: () => (Date.now() % 1600) / 1600,
+      fall: 0.34,
+    });
+  </script>
+</Layout>

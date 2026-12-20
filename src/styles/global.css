@@ -1,0 +1,311 @@
+/* KLoad. Two flat colours: one black, one red. No gradients, no shadows.
+   Anything red laid over red turns black (mix-blend-mode: difference), and
+   that single rule drives the dial, the buttons and the liquid. */
+
+:root {
+  --black: #070707;
+  --red: #ff1f1f;
+  --rule: rgb(255 31 31 / 0.32);
+
+  /* notches and home bars are part of the margin */
+  --edge: max(clamp(1.25rem, 3vw, 2.5rem), env(safe-area-inset-left), env(safe-area-inset-right));
+  --base: max(clamp(1.25rem, 3vw, 2.5rem), env(safe-area-inset-bottom) + 0.5rem);
+  --d: min(44vw, 62dvh, 42rem);
+  --bar: clamp(4rem, 10dvh, 5.5rem);
+
+  --out: cubic-bezier(0.16, 1, 0.3, 1);
+  --in-out: cubic-bezier(0.76, 0, 0.18, 1);
+  --spring: linear(
+    0, 0.009, 0.035 2.1%, 0.141, 0.281 6.7%, 0.723 12.9%, 0.938 16.7%, 1.017, 1.077, 1.121,
+    1.149 24.3%, 1.159, 1.163, 1.161, 1.154 29.9%, 1.129 32.8%, 1.051 39.6%, 1.017 43.1%,
+    0.991, 0.977 51%, 0.974 53.8%, 0.975 57.1%, 0.997 69.8%, 1.003 76.9%, 1
+  );
+
+  color-scheme: dark;
+  accent-color: var(--red);
+}
+
+@view-transition { navigation: auto; }
+
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+html, body { height: 100%; overflow: hidden; background: var(--black); }
+
+body {
+  color: var(--red);
+  font-family: 'Archivo Variable', 'Archivo', 'Arial', sans-serif;
+  font-size: 1.0625rem;
+  font-weight: 500;
+  line-height: 1.4;
+  -webkit-font-smoothing: antialiased;
+  -webkit-tap-highlight-color: transparent;
+}
+
+button, input { font: inherit; color: inherit; background: none; border: 0; border-radius: 0; }
+button { cursor: pointer; }
+button:disabled { cursor: not-allowed; }
+a { color: inherit; }
+ul { list-style: none; }
+h1, h2 { font-size: inherit; font-weight: inherit; }
+
+::selection { background: var(--red); color: var(--black); }
+:focus-visible { outline: 2px solid var(--red); outline-offset: 5px; }
+
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+[hidden] { display: none !important; }
+
+.screen { position: fixed; inset: 0; background: var(--black); overflow: hidden; isolation: isolate; }
+
+/* ── top bar ── */
+.top {
+  position: absolute;
+  inset: 0 0 auto;
+  z-index: 5;
+  height: var(--bar);
+  padding-inline: var(--edge);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+}
+
+.logo {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  font-size: 1.5rem;
+  font-weight: 850;
+  font-stretch: 112%;
+  letter-spacing: -0.045em;
+  text-decoration: none;
+  line-height: 1;
+}
+.brand { display: grid; gap: 0.3rem; justify-items: start; }
+.brand small { font-size: 0.8125rem; font-weight: 600; line-height: 1; white-space: nowrap; }
+.logo svg { width: 1.45rem; height: 1.45rem; transform: rotate(-90deg); }
+.logo circle { stroke-dasharray: 18 24; transition: stroke-dasharray 0.9s var(--in-out); }
+.logo:hover circle { stroke-dasharray: 24.1 24; }
+
+.top nav { display: flex; gap: 1.5rem; align-items: center; min-width: 0; }
+
+/* ── text link: the underline redraws itself ── */
+.link {
+  position: relative;
+  display: inline-block;
+  padding: 0.3rem 0;
+  font-weight: 600;
+  text-decoration: none;
+  white-space: nowrap;
+}
+.link::after {
+  content: '';
+  position: absolute;
+  inset: auto 0 0.15rem;
+  height: 2px;
+  background: var(--red);
+  transform-origin: right;
+  transition: transform 0.45s var(--out);
+}
+/* a finger needs more room than the word takes */
+.link::before { content: ''; position: absolute; inset: -0.55rem -0.5rem; }
+@media (hover: hover) {
+  .link:hover::after { transform: scaleX(0); }
+}
+
+/* ── button: a disc opens from wherever the pointer came in ── */
+.btn {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 3.5rem;
+  padding: 0 1.75rem;
+  background: var(--red);
+  color: var(--black);
+  border: 2px solid var(--red);
+  font-size: 1.125rem;
+  font-weight: 750;
+  font-stretch: 108%;
+  text-decoration: none;
+  white-space: nowrap;
+  transition: font-stretch 0.5s var(--out), scale 0.5s var(--spring), opacity 0.3s;
+}
+.btn::after {
+  content: '';
+  position: absolute;
+  left: var(--x, 50%);
+  top: var(--y, 50%);
+  width: 220%;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: var(--red);
+  mix-blend-mode: difference;
+  transform: translate(-50%, -50%) scale(0);
+  transition: transform 0.6s var(--out);
+  pointer-events: none;
+}
+@media (hover: hover) {
+  .btn:not(:disabled):hover { font-stretch: 125%; }
+  .btn:not(:disabled):hover::after { transform: translate(-50%, -50%) scale(1); }
+}
+.btn:active { scale: 0.96; }
+.btn:disabled { opacity: 0.35; }
+
+/* ── field: one line, nothing else ── */
+.field {
+  display: block;
+  width: 100%;
+  padding: 0.55rem 0;
+  border-bottom: 2px solid var(--rule);
+  font-size: 1.1875rem;
+  font-weight: 600;
+  outline: none;
+  transition: border-color 0.3s;
+}
+.field::placeholder { color: var(--red); opacity: 0.75; font-weight: 500; }
+.field:hover, .field:focus { border-color: var(--red); }
+
+/* ── dial ── */
+.dial {
+  position: relative;
+  isolation: isolate;
+  width: var(--d);
+  aspect-ratio: 1;
+  display: grid;
+  place-items: center;
+  text-align: center;
+}
+.dial canvas {
+  position: absolute;
+  inset: -25%;
+  width: 150%;
+  height: 150%;
+  z-index: 2;
+  mix-blend-mode: difference;
+  pointer-events: none;
+}
+.dial__label { grid-area: 1 / 1; line-height: 1; z-index: 1; }
+.dial:not([data-awake]) .dial__label { visibility: hidden; }
+.dial[data-awake] .dial__label { animation: up 0.7s 0.22s var(--out) backwards; }
+.dial__big {
+  display: block;
+  font-size: calc(var(--d) * 0.2);
+  font-weight: 850;
+  font-stretch: 100%;
+  letter-spacing: -0.05em;
+}
+.dial__small { display: block; margin-top: 0.5em; font-size: max(0.9375rem, calc(var(--d) * 0.036)); font-weight: 600; line-height: 1.25; }
+
+/* ── two-sided layout shared by "configure" and "download" ── */
+.side {
+  position: absolute;
+  left: 54vw;
+  top: 50%;
+  width: min(38vw, 29rem);
+  translate: 0 -50%;
+  display: grid;
+  gap: clamp(0.9rem, 2.6dvh, 1.6rem);
+}
+.name {
+  font-size: clamp(1.6rem, 3.2vw, 2.9rem);
+  font-weight: 800;
+  font-stretch: 104%;
+  letter-spacing: -0.035em;
+  line-height: 1.03;
+  overflow-wrap: anywhere;
+  word-break: normal;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow: hidden;
+  padding-bottom: 0.08em;
+}
+
+/* ── the page between two waters: download and 404 ──
+   The big figure spans the page and stands in the lower one. Its last digit
+   keeps a clear column above it, where the drop falls. */
+.tide { --t: min((100vw - 2 * var(--edge)) / 4.49, 38dvh); position: absolute; inset: 0; transition: opacity 0.35s, scale 0.6s var(--out); }
+.tide[inert] { opacity: 0; scale: 0.96; }
+.tide__body {
+  position: absolute;
+  left: var(--edge);
+  top: calc(max(13dvh, var(--bar) + 0.6rem) + 1.5rem);
+  bottom: calc(var(--t) * 0.78 + var(--base) + 3.25rem);
+  width: calc(var(--t) * 3.7);
+  display: flex;
+  align-items: center;
+  gap: clamp(2rem, 4vw, 4.5rem);
+}
+.tide__main { flex: 1; min-width: 0; display: grid; gap: clamp(0.9rem, 2.4dvh, 1.6rem); }
+.tide .name { font-size: clamp(2rem, 4.4vw, 4.75rem); line-height: 1.06; padding: 0; }
+.tide__text { font-size: clamp(1.0625rem, 1.35vw, 1.375rem); font-weight: 600; max-width: 34ch; }
+.tide .btn { min-width: 13rem; }
+.giant { position: absolute; left: var(--edge); bottom: var(--base); font-size: var(--t); font-weight: 860; line-height: 0.78; letter-spacing: 0; margin-left: -0.035em; }
+
+/* ── messages ── */
+.strip {
+  position: fixed;
+  inset: auto 0 0;
+  z-index: 30;
+  padding: 1rem var(--edge);
+  background: var(--red);
+  color: var(--black);
+  font-weight: 700;
+  text-align: center;
+  transform: translateY(101%);
+  visibility: hidden;
+  transition: transform 0.5s var(--out), visibility 0s 0.5s;
+}
+.strip.is-on { transform: none; visibility: visible; transition: transform 0.5s var(--out); }
+
+/* ── entrances ── */
+@keyframes up { from { opacity: 0; transform: translateY(1.5rem); } }
+.enter > * { animation: up 0.8s var(--out) backwards; animation-delay: calc(var(--i, 0) * 60ms + 120ms); }
+.enter > :nth-child(2) { --i: 1; }
+.enter > :nth-child(3) { --i: 2; }
+.enter > :nth-child(4) { --i: 3; }
+.enter > :nth-child(5) { --i: 4; }
+
+.shake { animation: shake 0.4s; }
+@keyframes shake { 20%, 60% { translate: -8px 0; } 40%, 80% { translate: 8px 0; } }
+
+/* phones and tablets held upright: one column */
+@media (max-width: 1100px) and (orientation: portrait) {
+  .tide__body { width: auto; right: var(--edge); bottom: calc(var(--t) * 0.78 + var(--base) + 4rem); flex-direction: column; align-items: stretch; justify-content: center; gap: 1.25rem; }
+  .tide__main { flex: none; }
+}
+
+@media (max-width: 800px) and (orientation: portrait) {
+  :root { --d: min(80vw, 50dvh, 100dvh - 22rem, 34rem); }
+  .side { left: var(--edge); right: var(--edge); width: auto; top: auto; bottom: var(--base); translate: none; }
+  .dial__small { font-size: 1.2rem; }
+  .name { font-size: clamp(1.5rem, 7.5vw, 2.4rem); -webkit-line-clamp: 2; }
+  .tide .name { font-size: clamp(2rem, 10.5vw, 3rem); }
+  .tide .btn { width: 100%; }
+}
+
+/* very wide screens: the clock may use more of the height */
+@media (min-aspect-ratio: 2/1) and (min-height: 800px) {
+  .tide { --t: min((100vw - 2 * var(--edge)) / 4.49, 46dvh); }
+}
+
+/* a phone on its side: everything in one shallow band, clock to the right */
+@media (max-height: 520px) and (orientation: landscape) {
+  :root { --bar: 3.25rem; --d: min(44vw, 100dvh - 9rem); }
+  .brand { display: flex; align-items: center; gap: 0.9rem; }
+  .btn { min-height: 2.9rem; font-size: 1.0625rem; }
+  .side { gap: 0.6rem; top: calc(50% + 1rem); }
+  .name { font-size: 1.6rem; -webkit-line-clamp: 1; }
+  .tide { --t: 25dvh; }
+  .tide__body { top: calc(var(--bar) + 1.5rem); bottom: calc(var(--t) * 0.78 + var(--base) + 0.75rem); width: calc(100vw - 2 * var(--edge) - var(--t) * 0.75); gap: 2rem; }
+  .tide__main { gap: 0.5rem; }
+  .tide .name { font-size: 1.75rem; }
+  .giant { left: auto; right: var(--edge); margin: 0; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: 0.01ms !important; animation-delay: 0s !important; transition-duration: 0.01ms !important; }
+  @view-transition { navigation: none; }
+}

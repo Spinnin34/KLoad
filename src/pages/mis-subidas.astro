@@ -1,0 +1,65 @@
+---
+import Layout from '~/layouts/Layout.astro';
+import { bundles } from '~/lib/db';
+import { formatBytes, formatDuration } from '~/lib/format';
+
+const { user } = Astro.locals;
+if (!user) return Astro.redirect('/', 302);
+
+const rows = await (await bundles())
+  .find({ ownerId: user.sub, expiresAt: { $gt: new Date() } }, { sort: { expiresAt: 1 }, limit: 200 })
+  .project({ name: 1, slug: 1, code: 1, totalSize: 1, expiresAt: 1, downloads: 1 })
+  .toArray();
+---
+<Layout title="Mis subidas, KLoad" noindex>
+  <main class="mine">
+    <h1 class="name">{rows.length ? 'Mis subidas' : 'No tienes nada subido'}</h1>
+    {rows.length ? (
+      <ul class="enter">
+        {rows.map((row) => (
+          <li data-row={row.slug}>
+            <a class="row__name" href={`/d/${row.slug}`}>{row.name}<small>{row.downloads} {row.downloads === 1 ? "descarga" : "descargas"}</small></a>
+            <span>{formatBytes(row.totalSize)}</span>
+            <span>Caduca en {formatDuration(row.expiresAt.getTime() - Date.now())}</span>
+            <button class="link" type="button" data-copy={row.code} aria-label={`Copiar el código ${row.code}`}>{row.code}</button>
+            <button class="link" type="button" data-url={row.slug}>Copiar enlace</button>
+            <button class="link" type="button" data-delete={row.slug} aria-label={`Borrar ${row.name}`}>Borrar</button>
+          </li>
+        ))}
+      </ul>
+    ) : <a class="btn" href="/">Subir un archivo</a>}
+  </main>
+  <script>
+    import { copy, say } from '~/scripts/ui';
+    document.querySelector('.mine')!.addEventListener('click', async (event) => {
+      const button = (event.target as Element).closest<HTMLButtonElement>('button');
+      if (button?.dataset.copy) void copy(button.dataset.copy, button);
+      if (button?.dataset.url) void copy(new URL('/d/' + button.dataset.url, location.origin).href, button);
+      if (!button?.dataset.delete || !confirm('¿Borrar la subida y desactivar el enlace definitivamente?')) return;
+      button.disabled = true;
+      const res = await fetch(`/api/bundle/${button.dataset.delete}`, { method: 'DELETE' }).catch(() => null);
+      if (!res?.ok) {
+        button.disabled = false;
+        return say('No se ha podido borrar. Inténtalo otra vez.');
+      }
+      const row = button.closest<HTMLElement>('[data-row]')!;
+      await row.animate({ opacity: 0, transform: 'translateX(-3rem)' }, { duration: 260, easing: 'ease-in' }).finished;
+      row.remove();
+      if (!document.querySelector('[data-row]')) location.reload();
+    });
+  </script>
+</Layout>
+<style>
+  .mine { position: absolute; inset: var(--bar) var(--edge) var(--base); display: flex; flex-direction: column; align-items: flex-start; gap: 1.5rem; padding-top: 2dvh; }
+  ul { width: 100%; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: var(--red) var(--black); }
+  li { display: grid; grid-template-columns: minmax(0, 1fr) auto auto auto auto auto; align-items: center; gap: 1.5rem; padding: 0.9rem 0.75rem 0.9rem 0; border-bottom: 2px solid var(--rule); font-variant-numeric: tabular-nums; }
+  .row__name { font-size: 1.25rem; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-decoration: none; }
+  small { display: block; font-size: .85rem; margin-top: .3rem; font-weight: 500; }
+  .link { justify-self: start; }
+  @media (max-width: 940px) {
+    li { grid-template-columns: auto 1fr auto; gap: .75rem .5rem; }
+    .row__name { grid-column: 1 / -1; }
+    li span:nth-of-type(2) { grid-column: 2 / -1; }
+    .link { font-size: .9rem; }
+  }
+</style>

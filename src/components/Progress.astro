@@ -1,0 +1,35 @@
+---
+import Water from './Water.astro';
+const digits = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 0];
+---
+<section class="progress" data-progress role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-label="Progreso" inert>
+  <div class="count" data-p="count" aria-hidden="true">
+    {[0, 1, 2].map(() => <span class="column" data-column><b>{digits.map((d) => <i>{d}</i>)}</b></span>)}
+  </div>
+  <div class="progress__foot">
+    <span class="progress__name" data-p="name"></span>
+    <span data-p="note"></span>
+    <button class="link" type="button" data-p="cancel">Cancelar</button>
+  </div>
+</section>
+<Water />
+<style>
+  .progress { position: absolute; inset: 0; z-index: 8; visibility: hidden; opacity: 0; transition: opacity 0.25s, visibility 0s 0.25s; }
+  .progress.is-on { visibility: visible; opacity: 1; transition: opacity 0.3s 0.1s; }
+
+  /* units come first in the markup so script can index them by power of ten */
+  .count { position: absolute; inset: 0; display: flex; flex-direction: row-reverse; align-items: center; justify-content: center; font-size: min(43vw, 66dvh); font-weight: 880; font-stretch: 100%; line-height: 1; }
+  .column { height: 0.78em; width: 0; overflow: hidden; transition: width 0.45s var(--out); }
+  .column.is-in { width: 0.645em; }
+  .column b { display: block; font-weight: inherit; will-change: transform; }
+  .column i { display: block; height: 0.78em; line-height: 0.78em; width: 0.645em; text-align: center; font-style: normal; }
+
+  .progress__foot { position: absolute; inset: auto var(--edge) var(--base); display: flex; align-items: baseline; gap: 1.75rem; font-weight: 650; font-size: 1.125rem; }
+  .progress__name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+  @media (max-width: 800px) and (orientation: portrait) {
+    .progress__foot { flex-wrap: wrap; gap: 0.35rem 1.25rem; font-size: 1.0625rem; }
+    .progress__name { flex-basis: 100%; }
+    .progress__foot span:nth-child(2) { flex: 1; }
+  }
+</style>

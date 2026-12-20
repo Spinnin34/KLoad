@@ -1,0 +1,276 @@
+{
+    "_comment": "KLoad - ephemeral file & folder sharing. Import from Admin -> Nests -> Import Egg.",
+    "meta": {
+        "version": "PTDL_v2",
+        "update_url": null
+    },
+    "exported_at": "2026-12-20T01:17:54+0000",
+    "name": "KLoad",
+    "author": "noreply@kload.local",
+    "description": "KLoad - upload a file or a whole folder, it deletes itself after 1-24 hours. Astro SSR on Bun, MongoDB for metadata, blobs on the container disk.",
+    "features": null,
+    "docker_images": {
+        "Bun (recommended)": "ghcr.io/parkervcp/yolks:bun_latest",
+        "Node 22": "ghcr.io/parkervcp/yolks:nodejs_22"
+    },
+    "file_denylist": [],
+    "startup": "if [ -x \"$(command -v bun)\" ]; then bun ./dist/server/entry.mjs; else node ./dist/server/entry.mjs; fi",
+    "config": {
+        "files": "{}",
+        "startup": "{\r\n    \"done\": \"Server listening on\"\r\n}",
+        "logs": "{}",
+        "stop": "^C"
+    },
+    "scripts": {
+        "installation": {
+            "script": "#!/bin/bash\n# KLoad installer\napt update -y >/dev/null 2>&1\napt install -y curl unzip ca-certificates >/dev/null 2>&1\nmkdir -p /mnt/server/data/blobs /mnt/server/data/tmp\ncd /mnt/server\nif [ -n \"${DEPLOY_ZIP_URL}\" ]; then\n  echo 'Downloading build from ${DEPLOY_ZIP_URL}'\n  curl -fsSL -o /tmp/kload.zip \"${DEPLOY_ZIP_URL}\"\n  unzip -o /tmp/kload.zip -d /mnt/server\n  rm -f /tmp/kload.zip\nelse\n  echo 'No DEPLOY_ZIP_URL set - upload kload-deploy.zip to /home/container and unzip it yourself.'\nfi\nif [ -f /mnt/server/package.json ]; then\n  curl -fsSL https://bun.sh/install | bash >/dev/null 2>&1 || true\n  export PATH=\"$HOME/.bun/bin:$PATH\"\n  cd /mnt/server && bun install --production || npm install --omit=dev\nfi\necho 'KLoad install finished.'",
+            "container": "ghcr.io/parkervcp/installers:debian",
+            "entrypoint": "bash"
+        }
+    },
+    "variables": [
+        {
+            "name": "Public site URL",
+            "description": "Full public URL of KLoad. Download links are built from this - get it wrong and every shared link points at the wrong host.",
+            "env_variable": "PUBLIC_SITE_URL",
+            "default_value": "https://kload.example.com",
+            "user_viewable": true,
+            "user_editable": true,
+            "rules": "required|string|max:255"
+        },
+        {
+            "name": "MongoDB URI",
+            "description": "Full connection string, e.g. mongodb://user:pass@host:27017/kload?authSource=admin",
+            "env_variable": "MONGODB_URI",
+            "default_value": "mongodb://127.0.0.1:27017/kload",
+            "user_viewable": true,
+            "user_editable": true,
+            "rules": "required|string|max:500"
+        },
+        {
+            "name": "MongoDB database",
+            "description": "Database name inside that server.",
+            "env_variable": "MONGODB_DB",
+            "default_value": "kload",
+            "user_viewable": true,
+            "user_editable": true,
+            "rules": "required|string|max:64"
+        },
+        {
+            "name": "Session secret",
+            "description": "Random 64 hex characters. Signs the session and access cookies - change it from the default.",
+            "env_variable": "SESSION_SECRET",
+            "default_value": "change-me-to-64-random-hex-characters",
+            "user_viewable": true,
+            "user_editable": true,
+            "rules": "required|string|min:16|max:200"
+        },
+        {
+            "name": "Code pepper",
+            "description": "Random 32 hex characters used when fingerprinting IPs.",
+            "env_variable": "CODE_PEPPER",
+            "default_value": "change-me-to-32-random-hex-characters",
+            "user_viewable": true,
+            "user_editable": true,
+            "rules": "required|string|min:8|max:200"
+        },
+        {
+            "name": "Anonymous upload limit (bytes)",
+            "description": "Per-upload ceiling for visitors who are not signed in. 104857600 = 100 MB.",
+            "env_variable": "ANON_MAX_UPLOAD_BYTES",
+            "default_value": "104857600",
+            "user_viewable": true,
+            "user_editable": true,
+            "rules": "required|integer|min:0"
+        },
+        {
+            "name": "Signed-in upload limit (bytes)",
+            "description": "Per-upload ceiling once signed in with karmancosid. 0 = unlimited.",
+            "env_variable": "USER_MAX_UPLOAD_BYTES",
+            "default_value": "0",
+            "user_viewable": true,
+            "user_editable": true,
+            "rules": "required|integer|min:0"
+        },
+        {
+            "name": "Disk budget (bytes)",
+            "description": "When the blob directory grows past this, the janitor evicts the soonest-to-expire bundles. 0 = no budget.",
+            "env_variable": "DISK_BUDGET_BYTES",
+            "default_value": "0",
+            "user_viewable": true,
+            "user_editable": true,
+            "rules": "required|integer|min:0"
+        },
+        {
+            "name": "Min lifetime (hours)",
+            "description": "Shortest lifetime a user can pick.",
+            "env_variable": "MIN_TTL_HOURS",
+            "default_value": "1",
+            "user_viewable": true,
+            "user_editable": true,
+            "rules": "required|integer|between:1,24"
+        },
+        {
+            "name": "Max lifetime (hours)",
+            "description": "Longest lifetime a user can pick.",
+            "env_variable": "MAX_TTL_HOURS",
+            "default_value": "24",
+            "user_viewable": true,
+            "user_editable": true,
+            "rules": "required|integer|between:1,168"
+        },
+        {
+            "name": "Default lifetime (hours)",
+            "description": "Where the slider starts.",
+            "env_variable": "DEFAULT_TTL_HOURS",
+            "default_value": "6",
+            "user_viewable": true,
+            "user_editable": true,
+            "rules": "required|integer|between:1,168"
+        },
+        {
+            "name": "Cleanup interval (seconds)",
+            "description": "How often the janitor sweeps expired bundles.",
+            "env_variable": "CLEANUP_INTERVAL_SECONDS",
+            "default_value": "60",
+            "user_viewable": true,
+            "user_editable": true,
+            "rules": "required|integer|min:10"
+        },
+        {
+            "name": "Abandoned upload TTL (minutes)",
+            "description": "How long a half-finished upload is kept before its temp files are deleted.",
+            "env_variable": "ORPHAN_TTL_MINUTES",
+            "default_value": "180",
+            "user_viewable": true,
+            "user_editable": true,
+            "rules": "required|integer|min:5"
+        },
+        {
+            "name": "Max files per upload",
+            "description": "Ceiling on how many files one folder upload may contain.",
+            "env_variable": "MAX_FILES_PER_BUNDLE",
+            "default_value": "2000",
+            "user_viewable": true,
+            "user_editable": true,
+            "rules": "required|integer|min:1"
+        },
+        {
+            "name": "Trust proxy headers",
+            "description": "Set to 1 when KLoad sits behind nginx/Cloudflare so client IPs are read from X-Forwarded-For.",
+            "env_variable": "TRUST_PROXY",
+            "default_value": "1",
+            "user_viewable": true,
+            "user_editable": true,
+            "rules": "required|boolean"
+        },
+        {
+            "name": "Storage directory",
+            "description": "Where the uploaded blobs live, relative to /home/container.",
+            "env_variable": "STORAGE_DIR",
+            "default_value": "./data/blobs",
+            "user_viewable": true,
+            "user_editable": true,
+            "rules": "required|string|max:200"
+        },
+        {
+            "name": "Temp directory",
+            "description": "Where in-flight uploads are assembled.",
+            "env_variable": "TEMP_DIR",
+            "default_value": "./data/tmp",
+            "user_viewable": true,
+            "user_editable": true,
+            "rules": "required|string|max:200"
+        },
+        {
+            "name": "Enable karmancosid SSO",
+            "description": "1 turns on the sign-in button; 0 keeps KLoad fully anonymous.",
+            "env_variable": "AUTH_ENABLED",
+            "default_value": "0",
+            "user_viewable": true,
+            "user_editable": true,
+            "rules": "required|boolean"
+        },
+        {
+            "name": "SSO provider name",
+            "description": "Label shown on the sign-in button.",
+            "env_variable": "AUTH_PROVIDER_NAME",
+            "default_value": "karmancosid",
+            "user_viewable": true,
+            "user_editable": true,
+            "rules": "required|string|max:64"
+        },
+        {
+            "name": "SSO issuer",
+            "description": "Base URL of karmancosid. Endpoints are discovered from /.well-known/openid-configuration.",
+            "env_variable": "AUTH_ISSUER",
+            "default_value": "",
+            "user_viewable": true,
+            "user_editable": true,
+            "rules": "nullable|string|max:255"
+        },
+        {
+            "name": "SSO authorize URL",
+            "description": "Only needed if the issuer has no discovery document.",
+            "env_variable": "AUTH_AUTHORIZE_URL",
+            "default_value": "",
+            "user_viewable": true,
+            "user_editable": true,
+            "rules": "nullable|string|max:255"
+        },
+        {
+            "name": "SSO token URL",
+            "description": "Only needed if the issuer has no discovery document.",
+            "env_variable": "AUTH_TOKEN_URL",
+            "default_value": "",
+            "user_viewable": true,
+            "user_editable": true,
+            "rules": "nullable|string|max:255"
+        },
+        {
+            "name": "SSO userinfo URL",
+            "description": "Optional. Falls back to the id_token claims.",
+            "env_variable": "AUTH_USERINFO_URL",
+            "default_value": "",
+            "user_viewable": true,
+            "user_editable": true,
+            "rules": "nullable|string|max:255"
+        },
+        {
+            "name": "SSO client id",
+            "description": "OAuth2 client id issued by karmancosid.",
+            "env_variable": "AUTH_CLIENT_ID",
+            "default_value": "",
+            "user_viewable": true,
+            "user_editable": true,
+            "rules": "nullable|string|max:255"
+        },
+        {
+            "name": "SSO client secret",
+            "description": "OAuth2 client secret. Leave empty for a public PKCE client.",
+            "env_variable": "AUTH_CLIENT_SECRET",
+            "default_value": "",
+            "user_viewable": false,
+            "user_editable": true,
+            "rules": "nullable|string|max:255"
+        },
+        {
+            "name": "SSO scopes",
+            "description": "Space separated.",
+            "env_variable": "AUTH_SCOPES",
+            "default_value": "openid profile email",
+            "user_viewable": true,
+            "user_editable": true,
+            "rules": "required|string|max:255"
+        },
+        {
+            "name": "Deploy zip URL",
+            "description": "Optional. If set, the installer downloads the built kload-deploy.zip from here.",
+            "env_variable": "DEPLOY_ZIP_URL",
+            "default_value": "",
+            "user_viewable": false,
+            "user_editable": true,
+            "rules": "nullable|string|max:500"
+        }
+    ]
+}

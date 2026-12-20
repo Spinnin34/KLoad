@@ -1,0 +1,116 @@
+---
+import Layout from '~/layouts/Layout.astro';
+import Progress from '~/components/Progress.astro';
+import { downloadsLeft, findBySlug, isDepleted, isUnlocked } from '~/lib/bundles';
+import { hasGrant } from '~/lib/session';
+import { formatBytes, formatDuration, nameParts } from '~/lib/format';
+
+const bundle = await findBySlug(Astro.params.slug!);
+const live = bundle && !isDepleted(bundle) ? bundle : null;
+const open = !!live && isUnlocked(Astro.cookies, live);
+const askCode = !!live?.requireCode && !hasGrant(Astro.cookies, live.slug, ['c']);
+if (!live) Astro.response.status = 404;
+
+const ms = live ? live.expiresAt.getTime() - Date.now() : 0;
+const remaining = live ? downloadsLeft(live) : null;
+// the folder name is already the title, so do not repeat it on every row
+const root = live && live.files.every((f) => f.path.startsWith(`${live.name}/`)) ? live.name.length + 1 : 0;
+const many = !!live && live.files.length > 1;
+const left = Math.max(0, Math.floor(ms / 1000));
+const clock = [left / 3600, (left / 60) % 60, left % 60].map((n) => String(Math.floor(n)).padStart(2, '0')).join(':');
+---
+<Layout title={open ? `${live!.name} en KLoad` : 'KLoad'} noindex>
+  <main class="tide" data-page>
+    <div class="tide__body">
+      {!live ? (
+        <div class="tide__main enter">
+          <h1 class="name">Ya no está</h1>
+          <p class="tide__text">El archivo ha caducado o el enlace está mal escrito. Lo que se borra no se puede recuperar.</p>
+          <div><a class="btn" href="/">Subir un archivo</a></div>
+        </div>
+      ) : !open ? (
+        <form class="tide__main gate enter" data-unlock={live.slug}>
+          <h1 class="name">Está protegido</h1>
+          {askCode && <input class="field" name="code" placeholder="Código de 6 letras" aria-label="Código de 6 letras"
+            autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="7" required />}
+          {live.hasPassword && <input class="field" type="password" name="password" placeholder="Contraseña"
+            aria-label="Contraseña" autocomplete="off" required />}
+          <div><button class="btn" type="submit">Abrir</button></div>
+        </form>
+      ) : (
+        <>
+          <div class="tide__main enter">
+            <h1 class="name" title={live.name}>{nameParts(live.name).map((part) => <>{part}<wbr /></>)}</h1>
+            <p class="tide__text">
+              {many && !/^\d+ archivos$/.test(live.name) && `${live.fileCount} archivos, `}{formatBytes(live.totalSize)}{remaining != null && `, ${remaining === 1 ? 'queda 1 descarga' : `quedan ${remaining} descargas`}`}
+            </p>
+            <div class="actions">
+              <a class="btn" href={`/dl/${live.slug}`} download data-get data-name={live.name} data-size={live.totalSize} data-zip={many || live.kind === 'folder' ? '' : undefined}>{live.kind === 'folder' ? 'Descargar todo' : 'Descargar'}</a>
+              <button class="link" type="button" data-copy>Copiar enlace</button>
+            </div>
+            <p class="sr">Se borra en {formatDuration(ms)}</p>
+          </div>
+          {many && (
+            <ul class="files" tabindex="0" aria-label="Archivos">
+              {live.files.map((file) => (
+                <li>
+                  <a href={`/dl/${live.slug}/f/${file.id}`} download title={file.path}>
+                    <span>{file.path.slice(root)}</span><span>{formatBytes(file.size)}</span>
+                  </a>
+                </li>
+              ))}
+            </ul>
+          )}
+          <figure class="qr">
+            <div data-qr role="img" aria-label="Código QR de esta página"></div>
+            <figcaption>Ábrelo en el móvil</figcaption>
+          </figure>
+        </>
+      )}
+    </div>
+
+    <p class="caption">{live ? 'Se borra en' : 'Se acabó el tiempo'}</p>
+    <p class="giant time" aria-hidden="true" data-until={live?.expiresAt.toISOString()} data-ttl={live?.ttlHours}>
+      {[...clock].map((char) => <i class:list={{ colon: char === ':' }}><b>{char}</b></i>)}
+    </p>
+  </main>
+  <Progress />
+  <script>import '~/scripts/download';</script>
+</Layout>
+
+<style>
+  .caption { position: absolute; left: var(--edge); bottom: calc(var(--t) * 0.78 + var(--base) + 0.9rem); font-size: clamp(1.0625rem, 1.35vw, 1.375rem); font-weight: 650; line-height: 1; }
+  /* fixed cells, so the clock never shuffles sideways as digits change */
+  .time { display: flex; }
+  .time i { width: 0.655em; height: 0.78em; overflow: hidden; text-align: center; font-style: normal; }
+  .time .colon { width: 0.28em; }
+  .time b { display: block; position: relative; font-weight: inherit; }
+  .time b::after { content: attr(data-old); position: absolute; inset: 100% 0 auto; }
+
+  .gate { max-width: 32rem; }
+  .actions { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 1.75rem; }
+
+  .qr { flex: none; display: grid; gap: 0.7rem; justify-items: center; font-weight: 600; font-size: 0.9375rem; animation: up 0.8s 0.35s var(--out) backwards; }
+  .qr div { width: clamp(8.5rem, 24dvh, 14rem); aspect-ratio: 1; padding: 0.8rem; background: var(--red); color: var(--black); }
+  .qr :global(svg) { display: block; width: 100%; height: 100%; }
+
+  .files { flex: 1.1; min-width: 0; max-height: 100%; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: var(--red) var(--black); animation: up 0.8s 0.25s var(--out) backwards; }
+  .files a { display: flex; justify-content: space-between; gap: 1.5rem; padding: 0.6rem 0.75rem 0.6rem 0; border-bottom: 2px solid var(--rule); text-decoration: none; font-weight: 600; transition: padding 0.4s var(--out), background 0.2s, color 0.2s; }
+  .files span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .files span:last-child { flex: none; font-variant-numeric: tabular-nums; }
+  .files a:focus-visible { outline-offset: -2px; }
+  @media (hover: hover) { .files a:hover { background: var(--red); color: var(--black); padding-left: 0.75rem; } }
+
+  @media (max-width: 950px) { .files + .qr { display: none; } }
+  @media (max-width: 1100px) and (orientation: portrait) {
+    .qr { display: none; } /* already on the phone */
+    .files { flex: 0 1 auto; min-height: 0; }
+  }
+  @media (max-height: 520px) and (orientation: landscape) {
+    .qr { display: none; }
+    .caption { bottom: calc(var(--base) + 1rem); }
+    .files a { padding-block: 0.45rem; }
+    .gate { max-width: none; grid-template-columns: 1fr 1fr; align-items: end; column-gap: 1.5rem; }
+    .gate .name { grid-column: 1 / -1; }
+  }
+</style>

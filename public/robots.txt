@@ -1,0 +1,7 @@
+User-agent: *
+Allow: /$
+Allow: /codigo
+Disallow: /d/
+Disallow: /dl/
+Disallow: /api/
+Disallow: /mis-subidas

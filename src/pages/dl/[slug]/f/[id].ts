@@ -1,0 +1,32 @@
+import type { APIRoute } from 'astro';
+import { findBySlug, isDepleted, isUnlocked } from '~/lib/bundles';
+import { ipHashOf, rateLimit } from '~/lib/http';
+import { countDownload, serveFile } from '~/lib/serve';
+
+export const prerender = false;
+
+/** GET /dl/<slug>/f/<fileId> — pull a single file out of a folder bundle. */
+const handler: APIRoute = async ({ params, request, url, cookies, redirect, clientAddress }) => {
+  const slug = params.slug ?? '';
+  const id = params.id ?? '';
+
+  const ipHash = ipHashOf(request, clientAddress);
+  if (!rateLimit(`dlf:${ipHash}`, 300, 60)) {
+    return new Response('Demasiadas descargas seguidas.', { status: 429 });
+  }
+
+  const bundle = await findBySlug(slug);
+  if (!bundle) return new Response('Este enlace ya no existe o ha caducado.', { status: 404 });
+  if (isDepleted(bundle)) return new Response('Este enlace agotó sus descargas.', { status: 410 });
+  if (!isUnlocked(cookies, bundle)) return redirect(`/d/${slug}`, 302);
+
+  const file = bundle.files.find((candidate) => candidate.id === id);
+  if (!file) return new Response('Archivo no encontrado.', { status: 404 });
+
+  if (request.method === 'GET' && !request.headers.get('range')) await countDownload(slug);
+
+  return serveFile(file, request, { inline: url.searchParams.has('view') });
+};
+
+export const GET = handler;
+export const HEAD = handler;

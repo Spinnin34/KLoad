@@ -1,0 +1,223 @@
+---
+import Layout from '~/layouts/Layout.astro';
+import Progress from '~/components/Progress.astro';
+import Dial from '~/components/Dial.astro';
+import { env, maxUploadBytesFor } from '~/lib/env';
+import { formatBytes } from '~/lib/format';
+
+const { user, ssoReady } = Astro.locals;
+const cap = maxUploadBytesFor(!!user);
+const config = {
+  cap, capText: formatBytes(cap), maxFiles: env.maxFilesPerBundle,
+  min: env.minTtlHours, max: env.maxTtlHours, hours: env.defaultTtlHours,
+  login: !user && ssoReady ? env.auth.providerName : '',
+};
+---
+<Layout>
+  <main class="app" data-state="idle" data-config={JSON.stringify(config)}>
+    <h1 class="sr">Comparte archivos que se borran solos</h1>
+
+    <div class="clock">
+      <Dial value={env.maxTtlHours} max={env.maxTtlHours}>
+        <div class="dial__label" data-el="pick-label">
+          <span class="dial__big word" data-el="pick-word"></span>
+          <span class="dial__small hint"><span data-el="pick-hint">suelta o elige<br />un archivo</span></span>
+        </div>
+        <div class="dial__label" data-el="time-label" hidden>
+          <span class="dial__big" data-el="hours">6</span>
+          <span class="dial__small"><span data-el="unit">horas</span><span class="turn" data-el="turn">gira para cambiar</span></span>
+        </div>
+        <button class="hit" type="button" data-el="pick" aria-label="Elegir archivos"></button>
+        <input class="hit" type="range" min={env.minTtlHours} max={env.maxTtlHours} value={env.defaultTtlHours}
+          data-el="range" aria-label="Horas hasta que se borra" hidden />
+      </Dial>
+    </div>
+
+    <section class="idle view" data-view="idle">
+      <button class="link folder" type="button" data-el="folder">Subir una carpeta</button>
+      <div class="foot">
+        <p>Se borra solo en {env.maxTtlHours} horas como mucho.<br />{cap ? `Hasta ${formatBytes(cap)} por envío.` : 'Sin límite de tamaño.'}</p>
+        <label class="code" data-el="code-box">
+          <span class="code__text">¿Tienes un código?</span>
+          <span class="code__slots" aria-hidden="true">{[0, 1, 2, 3, 4, 5].map(() => <i></i>)}</span>
+          <input data-el="code" type="text" maxlength="6" autocomplete="off" autocapitalize="characters"
+            spellcheck="false" aria-label="Código de 6 letras" />
+        </label>
+      </div>
+    </section>
+
+    <form class="side view" data-view="set" inert>
+      <div>
+        <h2 class="name" data-el="name"></h2>
+        <p class="meta"><span data-el="size"></span> <button class="link" type="button" data-el="reset">Cambiar</button></p>
+      </div>
+      <div class="secret">
+        <input class="field" type="password" data-el="password" placeholder="Contraseña (opcional)"
+          aria-label="Contraseña, opcional" autocomplete="new-password" />
+        <button class="link" type="button" data-el="reveal" hidden>Ver</button>
+      </div>
+      <label class="check">
+        <input type="checkbox" data-el="only-code" /><i aria-hidden="true"></i>
+        Abrir solo con el código
+      </label>
+      <p class="over" data-el="over" role="alert" hidden></p>
+      <button class="btn" type="submit" data-el="send">Subir</button>
+    </form>
+
+    <section class="done view" data-view="done" inert>
+      <p class="done__line"><span class="done__name" data-el="done-name"></span><span data-el="left"></span></p>
+      <div class="stagebox">
+        <button class="letters" type="button" data-el="letters"></button>
+        <div class="qr" data-el="qr" role="img" aria-label="Código QR del enlace"></div>
+      </div>
+      <div class="done__foot">
+        <button class="btn" type="button" data-el="copy-link"><span data-el="copy-link-text">Copiar enlace</span></button>
+        <button class="link" type="button" data-el="copy-code">Copiar código</button>
+        <button class="link" type="button" data-el="share" hidden>Compartir</button>
+        <button class="link" type="button" data-el="delete">Borrar ya</button>
+        <button class="link" type="button" data-el="again">Subir otro</button>
+      </div>
+    </section>
+
+    <input type="file" multiple hidden data-el="files" />
+    <input type="file" multiple hidden data-el="folders" {...{ webkitdirectory: true }} />
+  </main>
+  <Progress />
+  <script>import '~/scripts/home';</script>
+</Layout>
+
+<style>
+  .app { position: absolute; inset: 0; }
+
+  .view { visibility: hidden; opacity: 0; transition: opacity 0.25s, visibility 0s 0.25s; }
+  [data-state='idle'] [data-view='idle'],
+  [data-state='set'] [data-view='set'],
+  [data-state='done'] [data-view='done'] { visibility: visible; opacity: 1; transition: opacity 0.35s 0.15s; }
+
+  /* the one object on the page: it travels, it never gets replaced */
+  .clock {
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    translate: -50% -50%;
+    transition: transform 0.95s var(--in-out), opacity 0.3s;
+  }
+  [data-state='set'] .clock { transform: translateX(-23vw) scale(0.92); }
+  [data-state='send'] .clock, [data-state='done'] .clock { transform: scale(0); opacity: 0; transition-duration: 0.6s, 0.3s; transition-delay: 0s, 0.3s; pointer-events: none; }
+
+  .hit { position: absolute; inset: 0; width: 100%; height: 100%; z-index: 3; border-radius: 50%; opacity: 1; cursor: pointer; }
+  .hit[type='range'] { appearance: none; -webkit-appearance: none; cursor: grab; touch-action: none; }
+  .hit[data-mouse] { outline: none; }
+  .hit[type='range']:active { cursor: grabbing; }
+  .hit[type='range']::-webkit-slider-thumb { appearance: none; -webkit-appearance: none; width: 0; height: 0; }
+  .hit[type='range']::-moz-range-thumb { width: 0; height: 0; border: 0; background: none; }
+  .hit[type='range']::-moz-range-track { background: none; }
+
+  .word { font-size: calc(var(--d) * 0.235); display: flex; justify-content: center; height: 1em; }
+  .word :global(i) {
+    font-style: normal;
+    font-stretch: calc(100% + var(--near, 0) * 25%);
+    transform: translateY(calc(var(--near, 0) * -7%));
+    transition: font-stretch 0.35s var(--out), transform 0.5s var(--spring);
+    animation: letter 0.7s var(--out) backwards;
+    animation-delay: calc(var(--i) * 45ms + var(--wait, 0ms));
+  }
+  @keyframes letter { from { transform: translateY(90%) scaleY(0.1); opacity: 0; } }
+  .hint { overflow: hidden; }
+  .hint span { display: block; }
+
+  .clock :global(.dial) { transition: scale 0.7s var(--spring); }
+  [data-state='idle'] .clock :global(.dial:active) { scale: 0.96; }
+  .folder { position: absolute; left: 50%; top: calc(50% + var(--d) / 2 + 1.1rem); translate: -50% 0; }
+  .foot {
+    position: absolute;
+    inset: auto var(--edge) var(--base);
+    display: flex;
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: 2rem;
+    animation: up 0.8s 0.35s var(--out) backwards;
+  }
+
+  .code { position: relative; display: grid; gap: 0.5rem; cursor: text; }
+  .code__text { font-weight: 600; }
+  .code__slots { display: flex; gap: 0.4rem; }
+  .code i {
+    width: 2.5rem;
+    height: 3rem;
+    display: grid;
+    place-items: center;
+    border-bottom: 2px solid var(--red);
+    font-style: normal;
+    font-size: 1.9rem;
+    font-weight: 850;
+    line-height: 1;
+    transition: background 0.2s, color 0.2s;
+  }
+  .code :global(i.is-set) { animation: pop 0.5s var(--spring); }
+  .code:focus-within :global(i.is-next) { background: var(--red); }
+  @keyframes pop { from { transform: translateY(60%) scale(0.5); } }
+  .code input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; font-size: 1rem; }
+
+  .meta { display: flex; gap: 1.25rem; align-items: baseline; margin-top: 0.4rem; }
+  .check { display: flex; align-items: center; gap: 0.8rem; font-weight: 600; cursor: pointer; position: relative; }
+  .check input { position: absolute; opacity: 0; }
+  .check i { width: 1.5rem; height: 1.5rem; border: 2px solid var(--red); border-radius: 50%; display: grid; place-items: center; flex: none; }
+  .check i::after { content: ''; width: 100%; height: 100%; border-radius: 50%; background: var(--red); scale: 0; transition: scale 0.5s var(--spring); }
+  .check input:checked + i::after { scale: 0.62; }
+  .check input:focus-visible + i { outline: 2px solid var(--red); outline-offset: 4px; }
+  .over { font-weight: 700; }
+  .side .btn { justify-self: start; min-width: 12rem; }
+
+  .done { position: absolute; inset: var(--bar) var(--edge) var(--base); display: flex; flex-direction: column; justify-content: space-between; }
+  .done__line { display: flex; justify-content: space-between; gap: 1.5rem; font-size: clamp(1.0625rem, 1.6vw, 1.5rem); font-weight: 650; padding-top: 1rem; }
+  .done__name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+  .done__line span:last-child { flex: none; }
+  .stagebox { flex: 1; min-height: 0; display: flex; align-items: center; justify-content: space-between; gap: 4vw; }
+  .qr { flex: none; height: min(31vw, 50dvh); aspect-ratio: 1; }
+  [data-state='done'] .qr { animation: up 0.9s 0.5s var(--out) backwards; }
+  .qr :global(svg) { width: 100%; height: 100%; display: block; }
+  .turn { display: block; margin-top: 0.35em; font-weight: 500; transition: opacity 0.4s; }
+  .turn.is-off { opacity: 0; }
+  .secret { position: relative; }
+  .secret .link { position: absolute; right: 0; bottom: 0.5rem; background: var(--black); }
+  .letters { display: grid; grid-template-columns: repeat(3, 1fr); width: min(57vw, 100dvh); font-size: min(19vw, 33dvh); font-weight: 880; line-height: 0.9; text-align: left; margin-left: -0.04em; }
+  .letters :global(span) { display: block; font-stretch: 84%; transition: font-stretch 0.5s var(--out), transform 0.5s var(--spring); }
+  @media (hover: hover) { .letters :global(span:hover) { font-stretch: 112%; transform: translateY(-4%); } }
+  .done__foot { display: flex; flex-wrap: wrap; align-items: center; gap: 0.75rem 1.75rem; }
+  .done__foot .btn { min-width: 12.5rem; }
+  .done__foot [data-el='again'] { margin-left: auto; }
+
+  @media (max-width: 800px) and (orientation: portrait) {
+    [data-state='idle'] .clock { transform: translateY(-7dvh); }
+    [data-state='set'] .clock { transform: translateY(-21dvh) scale(0.72); }
+    .folder { margin-top: -7dvh; }
+    .foot { flex-direction: column-reverse; align-items: center; text-align: center; gap: 1rem; }
+    .foot p { font-size: 0.9375rem; }
+    .code { justify-items: center; }
+    .code i { height: 2.6rem; }
+    .side .btn { width: 100%; }
+    .stagebox { flex-direction: column; justify-content: center; gap: 2.5dvh; }
+    .letters { width: 100%; margin: 0; text-align: center; font-size: min(34vw, 19dvh); }
+    .qr { height: min(60vw, 23dvh); }
+    .done__line { flex-direction: column; gap: 0.2rem; }
+    .done__foot { gap: 0.5rem 1.5rem; }
+    .done__foot .btn { width: 100%; }
+    .done__foot [data-el='again'] { margin-left: 0; }
+  }
+
+  @media (max-height: 640px) and (orientation: portrait) {
+    .done__line { flex-direction: row; padding-top: 0.4rem; font-size: 1rem; }
+    .letters { font-size: min(34vw, 15dvh); }
+    .qr { height: 19dvh; }
+  }
+
+  @media (max-height: 520px) and (orientation: landscape) {
+    .folder { top: calc(50% + var(--d) / 2 + 0.5rem); }
+    .code i { height: 2.4rem; width: 2.1rem; }
+    .foot p { max-width: 24ch; font-size: 1rem; }
+    .done__line { padding-top: 0; font-size: 1rem; }
+    .letters { font-size: min(16vw, 27dvh); width: 52vw; }
+    .qr { height: 52dvh; }
+  }
+</style>

@@ -1,0 +1,38 @@
+import type { APIRoute } from 'astro';
+import { findBySlug, isDepleted, isUnlocked } from '~/lib/bundles';
+import { ipHashOf, rateLimit } from '~/lib/http';
+import { countDownload, serveFile, serveZip } from '~/lib/serve';
+
+export const prerender = false;
+
+/**
+ * GET /dl/<slug>
+ *
+ * One file streams straight through (with Range support so downloads resume
+ * and media can seek); a folder is zipped on the fly, stored rather than
+ * deflated, because these transfers are measured in seconds not bytes saved.
+ */
+const handler: APIRoute = async ({ params, request, cookies, redirect, clientAddress }) => {
+  const slug = params.slug ?? '';
+  const ipHash = ipHashOf(request, clientAddress);
+  if (!rateLimit(`dl:${ipHash}`, 120, 60)) {
+    return new Response('Demasiadas descargas seguidas.', { status: 429 });
+  }
+
+  const bundle = await findBySlug(slug);
+  if (!bundle) return new Response('Este enlace ya no existe o ha caducado.', { status: 404 });
+  if (isDepleted(bundle)) return new Response('Este enlace agotó sus descargas.', { status: 410 });
+
+  // locked bundles send the visitor back to the gate instead of leaking bytes
+  if (!isUnlocked(cookies, bundle)) return redirect(`/d/${slug}`, 302);
+
+  if (request.method === 'GET') await countDownload(slug);
+
+  if (bundle.kind === 'file' && bundle.files.length === 1) {
+    return serveFile(bundle.files[0]!, request);
+  }
+  return serveZip(bundle, request);
+};
+
+export const GET = handler;
+export const HEAD = handler;

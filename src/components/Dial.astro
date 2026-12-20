@@ -1,0 +1,13 @@
+---
+/** The KLoad disc. Drawn and animated by scripts/dial.ts. */
+interface Props { value: number; max: number; mode?: 'full' | 'pie' }
+const { value, max, mode = 'full' } = Astro.props;
+---
+<div class="dial" data-dial data-value={value} data-max={max} data-mode={mode}>
+  <slot />
+  <canvas aria-hidden="true"></canvas>
+</div>
+<script>
+  import { dialOf } from '~/scripts/dial';
+  document.querySelectorAll<HTMLElement>('[data-dial]').forEach(dialOf);
+</script>
