@@ -1,4 +1,5 @@
 import * as progress from './progress';
+import { download } from './parts';
 import { drawQr } from './qr';
 import { ceiling, scene } from './scene';
 import { formatEta, formatRate } from '~/lib/format';
@@ -113,42 +114,24 @@ get?.addEventListener('click', async (event) => {
   page.inert = true;
   progress.begin('top', get.dataset.name!);
   try {
-    const res = await fetch(get.href, { signal: abort.signal });
-    if (res.status === 429) throw new Error('Demasiadas descargas seguidas. Espera un minuto.');
-    // a gate or an error page is not the file
-    if (!res.ok || !res.body || res.redirected) throw new Error('El archivo ya no está disponible.');
-
     const started = performance.now();
-    const reader = res.body.getReader();
-    const done: Blob[] = [];
-    let batch: BlobPart[] = [];
-    let held = 0;
-    let got = 0;
     let painted = 0;
-    for (;;) {
-      const { done: over, value } = await reader.read();
-      if (over) break;
-      batch.push(value);
-      held += value.length;
-      got += value.length;
-      if (held > 32e6) {
-        done.push(new Blob(batch)); // lets the browser move it out of memory
-        batch = [];
-        held = 0;
-      }
-      progress.update(size ? got / size : 1);
-      const now = performance.now();
-      if (now - painted > 250) {
+    const blob = await download(get.href, {
+      size,
+      split: !('zip' in get.dataset),
+      signal: abort.signal,
+      onProgress: (got) => {
+        progress.update(size ? got / size : 1);
+        const now = performance.now();
+        if (now - painted < 250) return;
         painted = now;
         const speed = got / ((now - started) / 1000);
         progress.note(`${formatRate(speed)}, quedan ${formatEta(Math.max(0, size - got) / speed)}`);
-      }
-    }
-    // a zip is a little larger than its contents, so only "too short" is a failure
-    if (got < size) throw new Error('La descarga se ha cortado. Inténtalo otra vez.');
+      },
+    });
 
     const link = document.createElement('a');
-    link.href = URL.createObjectURL(new Blob([...done, ...batch], { type: res.headers.get('content-type') ?? '' }));
+    link.href = URL.createObjectURL(blob);
     link.download = 'zip' in get.dataset ? `${get.dataset.name!.replace(/\.zip$/i, '')}.zip` : get.dataset.name!;
     link.click();
     setTimeout(() => URL.revokeObjectURL(link.href), 60_000);

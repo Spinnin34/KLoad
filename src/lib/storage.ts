@@ -19,26 +19,29 @@ export const tempPath = (relative: string) => path.join(env.tempDir, relative);
  * control characters, and no Windows-reserved names.
  */
 export function sanitizeRelPath(input: string, fallback = 'file'): string {
-  const parts = String(input || '')
+  // keep paths comfortably below filesystem limits; cutting one can leave a
+  // `..` or half an emoji at the end, so the result is cleaned again
+  return cleanPath(cleanPath(String(input || '')).slice(0, 400)) || fallback;
+}
+
+function cleanPath(input: string): string {
+  const reserved = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])$/i;
+  return input
+    // characters that vanish go first: removed later, they could turn
+    // something harmless into `..`
+    .replace(/[\p{Surrogate}\u0000-\u001f\u007f]/gu, '')
     .replace(/\\/g, '/')
     .split('/')
     .map((segment) =>
       segment
         .replace(/^[a-zA-Z]:$/, '')
-        .replace(/[\u0000-\u001f\u007f]/g, '')
         .replace(/[<>:"|?*]/g, '_')
-        .replace(/^\.+$/, '')
-        .replace(/[. ]+$/, '')
+        .replace(/[.\s]+$/, '')
         .trim(),
     )
-    .filter((segment) => segment.length > 0 && segment !== '.' && segment !== '..');
-
-  const reserved = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])$/i;
-  const safe = parts.map((segment) => (reserved.test(segment.split('.')[0]) ? `_${segment}` : segment));
-
-  // keep paths comfortably below filesystem limits
-  const joined = safe.join('/').slice(0, 400).replace(/\p{Surrogate}/gu, '');
-  return joined || fallback;
+    .filter((segment) => segment.length > 0)
+    .map((segment) => (reserved.test(segment.split('.')[0]!) ? `_${segment}` : segment))
+    .join('/');
 }
 
 /**
@@ -194,7 +197,10 @@ export async function zipWebStream(bundle: Bundle): Promise<ReadableStream<Uint8
   archive.on('warning', (err) => {
     if ((err as NodeJS.ErrnoException).code !== 'ENOENT') console.error('[kload] zip warning:', err);
   });
-  archive.on('error', (err) => console.error('[kload] zip error:', err));
+  archive.on('error', (err) => {
+    // the visitor left before the end
+    if (err.name !== 'AbortError') console.error('[kload] zip error:', err);
+  });
 
   for (const file of bundle.files) {
     const abs = blobPath(file.blob);

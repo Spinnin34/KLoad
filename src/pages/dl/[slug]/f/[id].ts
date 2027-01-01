@@ -1,7 +1,7 @@
 import type { APIRoute } from 'astro';
 import { findBySlug, isDepleted, isUnlocked } from '~/lib/bundles';
 import { ipHashOf, rateLimit } from '~/lib/http';
-import { claimDownload, serveFile } from '~/lib/serve';
+import { claimDownload, isContinuation, serveFile } from '~/lib/serve';
 
 export const prerender = false;
 
@@ -11,7 +11,7 @@ const handler: APIRoute = async ({ params, request, url, cookies, redirect, clie
   const id = params.id ?? '';
 
   const ipHash = ipHashOf(request, clientAddress);
-  if (!rateLimit(`dlf:${ipHash}`, 300, 60)) {
+  if (isContinuation(request) ? !rateLimit(`dlr:${ipHash}`, 900, 60) : !rateLimit(`dlf:${ipHash}`, 300, 60)) {
     return new Response('Demasiadas descargas seguidas.', { status: 429 });
   }
 

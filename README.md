@@ -13,7 +13,7 @@ Astro 5 (SSR, adaptador Node)  ·  Bun  ·  MongoDB (solo metadatos)  ·  blobs 
 ## Qué hace
 
 - **Subida por fragmentos en paralelo.** El archivo se corta en trozos que se
-  escriben directamente en su posición final del disco, cuatro a la vez.
+  escriben directamente en su posición final del disco, entre 6 y 16 a la vez.
   Nada se guarda en memoria, así que una carpeta de 20 GB va igual de
   cómoda que una foto de 2 MB.
 - **Aguanta cortes breves.** Cada fragmento se reintenta durante un minuto. Si se
@@ -27,7 +27,8 @@ Astro 5 (SSR, adaptador Node)  ·  Bun  ·  MongoDB (solo metadatos)  ·  blobs 
 - **Limpieza automática** cada minuto: caducados, subidas a medias,
   directorios huérfanos y presupuesto de disco.
 - **100 MB sin cuenta, ilimitado entrando con karmancosid** (configurable).
-- Descargas con soporte de `Range`, así que se reanudan y el vídeo busca.
+- Descargas con soporte de `Range`, así que se reanudan y el vídeo busca. La
+  página baja los archivos sueltos por 8 conexiones a la vez; los zip, por una.
 
 ## Diseño
 
@@ -132,6 +133,7 @@ src/
     ids.ts        slugs y códigos de 6 letras
     bundles.ts    búsqueda y control de acceso
     serve.ts      descargas con Range y zip
+    backpressure.ts  envía al ritmo de quien descarga, sin llenar la memoria
     cleanup.ts    el janitor
     oidc.ts       karmancosid
     session.ts    sesión y permisos por paquete
@@ -148,6 +150,7 @@ src/
     home.ts         la pantalla única
     transfer.ts     motor de subida por fragmentos
     download.ts     página de descarga
+    parts.ts        descarga en varias partes a la vez
     ui.ts           avisos y copiar
 ```
 

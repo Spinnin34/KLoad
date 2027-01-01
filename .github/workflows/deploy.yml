@@ -19,5 +19,5 @@ jobs:
         with:
           bun-version: 1.4.4
       - run: bun install --frozen-lockfile
-      - run: bun test tests/core.test.ts
+      - run: bun test tests/core.test.ts tests/transfer.test.ts
       - run: bun --bun run build

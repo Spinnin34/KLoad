@@ -25,11 +25,12 @@ export const PUT: APIRoute = async ({ request, url }) => {
   const col = await uploadSessions();
   const session = await col.findOne(
     { uploadId, finished: false },
-    { projection: { files: 1 } },
+    // only this file: a folder's whole list is far larger than many of its chunks
+    { projection: { files: { $elemMatch: { id: fileId } } } },
   );
   if (!session) return fail('Esta subida ya no existe. Vuelve a empezar.', 410);
 
-  const file = session.files.find((candidate) => candidate.id === fileId);
+  const file = session.files?.find((candidate) => candidate.id === fileId);
   if (!file) return fail('Archivo desconocido en esta subida.', 404);
 
   if (offset >= file.size && file.size > 0) return fail('Offset fuera de rango.', 416);

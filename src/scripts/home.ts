@@ -24,6 +24,7 @@ const sendButton = el<HTMLButtonElement>('send');
 
 let state: State = 'idle';
 let items: Item[] = [];
+let unread: string[] = []; // dropped, but the browser could not open them
 let hours = cfg.hours;
 let transfer: Transfer | null = null;
 let result: Published | null = null;
@@ -168,6 +169,23 @@ function add(incoming: Item[]) {
   disc.swallow(incoming.length);
 }
 
+/** Stays on screen until the upload is started over: the folder is not whole. */
+function warnUnread(paths: string[]) {
+  const have = new Set(items.map((item) => item.path));
+  unread = [...new Set([...unread, ...paths])].filter((path) => !have.has(path));
+  const note = el('unread');
+  note.hidden = !unread.length;
+  note.textContent = unread.length ? unreadText(unread) : '';
+  note.title = unread.join('\n');
+}
+
+function unreadText(paths: string[]): string {
+  const names = paths.slice(0, 3).join(', ') + (paths.length > 3 ? ` y ${paths.length - 3} más` : '');
+  return paths.length === 1
+    ? `No se ha podido leer ${names}. No se subirá.`
+    : `No se han podido leer ${paths.length} elementos y no se subirán: ${names}.`;
+}
+
 function title(): string {
   if (items.length === 1) return items[0]!.file.name;
   const roots = new Set(items.map((item) => item.path.split('/')[0]!));
@@ -176,6 +194,8 @@ function title(): string {
 
 function restart() {
   items = [];
+  unread = [];
+  warnUnread([]);
   result = null;
   password.value = '';
   hide();
@@ -220,8 +240,10 @@ addEventListener('drop', async (event) => {
   if (!event.dataTransfer || !hasFiles(event) || state === 'send') return;
   // one more than fits, so `add` can tell that something was left out
   const dropped = await readDrop(event.dataTransfer, cfg.maxFiles + 1);
-  if (dropped.length) add(dropped);
-  else say('Esa carpeta está vacía.');
+  if (dropped.items.length) {
+    add(dropped.items);
+    warnUnread(dropped.unread);
+  } else say(dropped.unread.length ? unreadText(dropped.unread) : 'Esa carpeta está vacía.', 7000);
 });
 addEventListener('paste', (event) => {
   const files = [...(event.clipboardData?.files ?? [])];

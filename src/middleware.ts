@@ -1,4 +1,5 @@
 import { defineMiddleware } from 'astro:middleware';
+import './lib/backpressure';
 import { startJanitor } from './lib/cleanup';
 import { authConfigured } from './lib/env';
 import { readUser } from './lib/session';

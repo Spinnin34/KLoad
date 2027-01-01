@@ -29,6 +29,12 @@ export function parseRange(header: string | null, size: number): { start: number
   return { start, end: Math.min(end, size - 1) };
 }
 
+/** A later piece of a download already under way, not a new one. */
+export function isContinuation(request: Request): boolean {
+  const range = request.headers.get('range');
+  return !!range && !/^bytes=0-/.test(range.trim());
+}
+
 /**
  * Count this request as a download; false when none are left.
  *
@@ -38,8 +44,7 @@ export function parseRange(header: string | null, size: number): { start: number
  */
 export async function claimDownload(bundle: Bundle, request: Request): Promise<boolean> {
   if (request.method !== 'GET') return true;
-  const range = request.headers.get('range');
-  if (bundle.maxDownloads == null && range && !/^bytes=0-/.test(range.trim())) return true;
+  if (bundle.maxDownloads == null && isContinuation(request)) return true;
 
   const col = await bundles();
   const { matchedCount } = await col.updateOne(

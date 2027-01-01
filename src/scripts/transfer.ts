@@ -1,7 +1,7 @@
 /**
  * The upload engine, with no idea what the page looks like.
  *
- * Files are cut into chunks and PUT at explicit byte offsets, four at a time,
+ * Files are cut into chunks and PUT at explicit byte offsets, several at a time,
  * so nothing is ever held in memory whole.
  */
 export interface Item { file: File; path: string }
@@ -16,7 +16,15 @@ export interface Published {
   requireCode: boolean;
 }
 
-const PARALLEL = 4;
+/* Small files spend their time waiting for answers, not sending, so many go at
+   once. Full chunks fill the line with a few, and more would only mean losing
+   more when the connection drops. */
+const MOST_PARALLEL = 16;
+const LEAST_PARALLEL = 6;
+const IN_FLIGHT = 48 * 1024 * 1024;
+const parallelFor = (bytes: number, tasks: number) =>
+  Math.max(LEAST_PARALLEL, Math.min(MOST_PARALLEL, Math.floor((IN_FLIGHT * tasks) / Math.max(1, bytes))));
+
 // about a minute in all: long enough to ride out a server restart
 const ATTEMPTS = 7;
 const PAUSES = [1000, 2000, 4000, 8000, 15_000, 30_000];
@@ -36,34 +44,41 @@ const cancelled = () => new DOMException('cancelled', 'AbortError');
 
 /* ── reading a drop, folders included ── */
 
-async function walk(entry: FileSystemEntry, prefix: string, out: Item[], cap: number): Promise<void> {
-  if (out.length >= cap) return;
+/** What a drop held, and the paths the browser was not able to read. */
+export interface Dropped { items: Item[]; unread: string[] }
+
+async function walk(entry: FileSystemEntry, prefix: string, { items, unread }: Dropped, cap: number): Promise<void> {
+  if (items.length >= cap) return;
   const path = prefix ? `${prefix}/${entry.name}` : entry.name;
   if (entry.isFile) {
     const file = await new Promise<File | null>((resolve) =>
       (entry as FileSystemFileEntry).file(resolve, () => resolve(null)),
     );
-    if (file) out.push({ file, path });
+    if (file) items.push({ file, path });
+    else unread.push(path);
     return;
   }
   const reader = (entry as FileSystemDirectoryEntry).createReader();
   for (;;) {
     const batch = await new Promise<FileSystemEntry[]>((resolve) =>
-      reader.readEntries(resolve, () => resolve([])),
+      reader.readEntries(resolve, () => {
+        unread.push(`${path}/`);
+        resolve([]);
+      }),
     );
     if (!batch.length) return;
-    for (const child of batch) await walk(child, path, out, cap);
+    for (const child of batch) await walk(child, path, { items, unread }, cap);
   }
 }
 
-export async function readDrop(transfer: DataTransfer, cap: number): Promise<Item[]> {
+export async function readDrop(transfer: DataTransfer, cap: number): Promise<Dropped> {
   // entries and files must both be taken before the first await
   const entries = [...transfer.items].map((item) => item.webkitGetAsEntry?.()).filter((e) => !!e);
   const files = [...transfer.files];
-  const out: Item[] = [];
+  const out: Dropped = { items: [], unread: [] };
   for (const entry of entries) await walk(entry, '', out, cap);
   // a dropped folder also shows up in `files`, as something that cannot be read
-  return entries.length ? out : files.map((file) => ({ file, path: file.name }));
+  return entries.length ? out : { items: files.map((file) => ({ file, path: file.name })), unread: [] };
 }
 
 /* ── sending ── */
@@ -99,6 +114,8 @@ export class Transfer {
       }
     });
 
+    const bytes = this.items.reduce((sum, { file }) => sum + file.size, 0);
+
     // bytes are tracked per chunk, so a retried chunk never counts twice
     const sent = new Map<number, number>();
     let total = 0;
@@ -126,7 +143,7 @@ export class Transfer {
     };
 
     try {
-      await Promise.all(Array.from({ length: PARALLEL }, worker));
+      await Promise.all(Array.from({ length: parallelFor(bytes, tasks.length) }, worker));
       if (this.stopped) throw cancelled();
       const published: Published = await this.retry(() => this.post(`/api/upload/finish?u=${this.id}`));
       if (this.stopped) {
