@@ -7,7 +7,12 @@ import { ChunkTooLarge, tempPath, writeChunkAt } from '~/lib/storage';
 export const prerender = false;
 
 /**
- * PUT /api/upload/chunk?u=<uploadId>&f=<fileId>&o=<byteOffset>
+ * PUT /api/upload/chunk
+ *   x-kload-upload: <uploadId>   x-kload-file: <fileId>   x-kload-offset: <bytes>
+ *
+ * Headers rather than a query string, so the address never changes and a browser
+ * uploading to the direct address asks for permission once, not per chunk. The
+ * query (?u=&f=&o=) is still understood.
  *
  * The body is piped straight from the socket onto disk at `offset`, so memory
  * use stays flat no matter how large the upload is, and several chunks of the
@@ -15,9 +20,10 @@ export const prerender = false;
  * is what `finish` later verifies and what `status` uses to resume.
  */
 export const PUT: APIRoute = async ({ request, url }) => {
-  const uploadId = url.searchParams.get('u') ?? '';
-  const fileId = url.searchParams.get('f') ?? '';
-  const offset = Number(url.searchParams.get('o') ?? '0');
+  const param = (header: string, query: string) => request.headers.get(header) ?? url.searchParams.get(query);
+  const uploadId = param('x-kload-upload', 'u') ?? '';
+  const fileId = param('x-kload-file', 'f') ?? '';
+  const offset = Number(param('x-kload-offset', 'o') ?? '0');
 
   if (!uploadId || !fileId) return fail('Faltan parámetros de la subida.');
   if (!Number.isInteger(offset) || offset < 0) return fail('Offset inválido.');

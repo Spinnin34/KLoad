@@ -39,6 +39,15 @@
             "rules": "required|string|max:255"
         },
         {
+            "name": "Direct URL",
+            "description": "Optional https address of this server that skips Cloudflare, for faster transfers. See pterodactyl/README.md.",
+            "env_variable": "DIRECT_URL",
+            "default_value": "",
+            "user_viewable": true,
+            "user_editable": true,
+            "rules": "nullable|string|max:255"
+        },
+        {
             "name": "MongoDB URI",
             "description": "Full connection string, e.g. mongodb://user:pass@host:27017/kload?authSource=admin",
             "env_variable": "MONGODB_URI",

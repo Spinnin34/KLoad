@@ -60,12 +60,26 @@ const bool = (key: string, fallback = false) => {
 const APP_ROOT = process.env.KLOAD_ROOT ? path.resolve(process.env.KLOAD_ROOT) : process.cwd();
 const resolveDir = (p: string) => (path.isAbsolute(p) ? p : path.resolve(APP_ROOT, p));
 
+/** An origin and nothing more; anything else would only produce broken links. */
+function origin(key: string): string {
+  const raw = str(key);
+  if (!raw) return '';
+  try {
+    const url = new URL(raw);
+    if (/^https?:$/.test(url.protocol)) return url.origin;
+  } catch { /* reported below */ }
+  console.error(`[kload] ${key} is not a valid address and will be ignored: ${raw}`);
+  return '';
+}
+
 export const env = {
   appRoot: APP_ROOT,
   host: str('HOST', '0.0.0.0'),
   // Pterodactyl hands the allocated port down as SERVER_PORT
   port: num('PORT', num('SERVER_PORT', 4321)),
   siteUrl: str('PUBLIC_SITE_URL', 'http://localhost:4321').replace(/\/+$/, ''),
+  // the same server without Cloudflare in between; empty to do without it
+  directUrl: origin('DIRECT_URL'),
 
   mongoUri: str('MONGODB_URI', 'mongodb://127.0.0.1:27017/kload'),
   mongoDb: str('MONGODB_DB', 'kload'),

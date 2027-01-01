@@ -90,6 +90,7 @@ Las que más importan:
 | Variable | Por defecto | Qué hace |
 |---|---|---|
 | `PUBLIC_SITE_URL` | `http://localhost:4321` | URL pública con la que se construyen los enlaces |
+| `DIRECT_URL` | — | dirección sin Cloudflare para mover archivos más rápido ([cómo montarla](pterodactyl/README.md#subdominio-directo)) |
 | `MONGODB_URI` | — | cadena de conexión |
 | `STORAGE_DIR` | `./data/blobs` | dónde viven los archivos |
 | `ANON_MAX_UPLOAD_BYTES` | `104857600` | tope sin cuenta (100 MB) |
@@ -133,6 +134,7 @@ src/
     ids.ts        slugs y códigos de 6 letras
     bundles.ts    búsqueda y control de acceso
     serve.ts      descargas con Range y zip
+    direct.ts     el subdominio directo: qué sirve, CORS y pases de descarga
     backpressure.ts  envía al ritmo de quien descarga, sin llenar la memoria
     cleanup.ts    el janitor
     oidc.ts       karmancosid
@@ -151,6 +153,7 @@ src/
     transfer.ts     motor de subida por fragmentos
     download.ts     página de descarga
     parts.ts        descarga en varias partes a la vez
+    route.ts        comprueba si el subdominio directo responde
     ui.ts           avisos y copiar
 ```
 

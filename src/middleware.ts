@@ -1,7 +1,9 @@
 import { defineMiddleware } from 'astro:middleware';
 import './lib/backpressure';
 import { startJanitor } from './lib/cleanup';
+import { allowSite, guardDirect } from './lib/direct';
 import { authConfigured } from './lib/env';
+import { isDirect } from './lib/http';
 import { readUser } from './lib/session';
 
 // Fires once per server process, on the first request.
@@ -11,7 +13,9 @@ export const onRequest = defineMiddleware(async (context, next) => {
   context.locals.user = readUser(context.cookies);
   context.locals.ssoReady = authConfigured;
 
-  const response = await next();
+  const direct = isDirect(context.request);
+  const response = (direct && guardDirect(context.request, context.url)) || (await next());
+  if (direct) allowSite(response);
 
   if (context.locals.user || /^\/(api\/auth|d)\//.test(context.url.pathname)) {
     response.headers.set('cache-control', 'private, no-store');

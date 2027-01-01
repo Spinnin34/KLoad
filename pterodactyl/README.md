@@ -87,6 +87,7 @@ El egg expone estas variables, entre otras:
 | Variable | Para qué sirve |
 |---|---|
 | `PUBLIC_SITE_URL` | URL pública; con ella se construyen los enlaces |
+| `DIRECT_URL` | subdominio sin Cloudflare para transferir más rápido (opcional) |
 | `MONGODB_URI` | cadena de conexión completa |
 | `ANON_MAX_UPLOAD_BYTES` | tope sin cuenta (por defecto 100 MB) |
 | `USER_MAX_UPLOAD_BYTES` | tope con cuenta — `0` es ilimitado |
@@ -150,6 +151,64 @@ ventaja de ir escribiendo al vuelo.
 
 En Cloudflare, ojo: el plan gratuito corta las subidas en 100 MB por
 petición. Los fragmentos de KLoad son de 8 MB, así que pasa sin problema.
+
+---
+
+## Subdominio directo
+
+Opcional. Los archivos suben y bajan por un segundo dominio que llega al
+servidor sin pasar por Cloudflare. La web, las cuentas y las contraseñas siguen
+en el dominio de siempre. Si el directo no responde, todo va por Cloudflare
+como antes.
+
+Hace falta una IP pública con los puertos **80 y 443** abiertos hacia la máquina
+del nodo. Si tu operador usa CG-NAT no funcionará. Ten en cuenta que la IP del
+servidor **queda a la vista** y sin la protección de Cloudflare.
+
+En los ejemplos, `directo.karmancos.space` es el dominio nuevo.
+
+1. **DNS.** En Cloudflare crea un registro `A` llamado `directo` con la IP
+   pública del servidor y la nube en **gris** (*Solo DNS*). En naranja seguiría
+   pasando por Cloudflare.
+
+2. **Puertos.** Abre 80 y 443 (TCP, y 443 también en UDP para HTTP/3) en el
+   router o firewall, hacia la máquina del nodo.
+
+3. **Caddy** en la máquina del nodo, no dentro del contenedor. Consigue y
+   renueva el certificado él solo. En `/etc/caddy/Caddyfile`:
+
+   ```
+   directo.karmancos.space {
+       reverse_proxy IP:PUERTO
+   }
+   ```
+
+   `IP:PUERTO` es la dirección asignada a KLoad en la pestaña *Network* del
+   panel. Después, `sudo systemctl reload caddy`.
+
+4. **Actívalo** en el `.env` de KLoad y reinicia el servidor:
+
+   ```
+   DIRECT_URL=https://directo.karmancos.space
+   TRUST_PROXY=1
+   ```
+
+5. **Compruébalo** desde fuera de la red del servidor:
+
+   ```
+   curl -i https://directo.karmancos.space/api/ping
+   ```
+
+   Debe responder `204` con `access-control-allow-origin` y el dominio de la
+   web. Si abres `https://directo.karmancos.space/` en el navegador, te lleva a
+   la web normal.
+
+Para quitarlo, vacía `DIRECT_URL` y reinicia.
+
+Si usas otro proxy en vez de Caddy: tiene que conservar la cabecera `Host`,
+añadir la IP real al final de `X-Forwarded-For` y atender **solo** ese dominio.
+Si dejara pasar otros, se podrían falsear las IP y saltarse los límites de
+intentos.
 
 ---
 

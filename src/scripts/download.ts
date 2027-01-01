@@ -1,5 +1,6 @@
 import * as progress from './progress';
 import { download } from './parts';
+import { reach } from './route';
 import { drawQr } from './qr';
 import { ceiling, scene } from './scene';
 import { formatEta, formatRate } from '~/lib/format';
@@ -97,6 +98,14 @@ const get = document.querySelector<HTMLAnchorElement>('[data-get]');
 const page = document.querySelector<HTMLElement>('[data-page]')!;
 progress.onCancel(() => abort?.abort());
 
+// links point at the site, and move to the direct address once it has answered
+let fallback: string | undefined;
+void reach(page.dataset.direct ?? '').then((direct) => {
+  if (!direct) return;
+  fallback = get?.href;
+  for (const link of document.querySelectorAll<HTMLAnchorElement>('a[data-direct]')) link.href = link.dataset.direct!;
+});
+
 /**
  * Reading the response ourselves is what makes a true percentage possible, but
  * it means holding the file until it is complete. Past this size the browser's
@@ -120,6 +129,7 @@ get?.addEventListener('click', async (event) => {
       size,
       split: !('zip' in get.dataset),
       signal: abort.signal,
+      fallback,
       onProgress: (got) => {
         progress.update(size ? got / size : 1);
         const now = performance.now();

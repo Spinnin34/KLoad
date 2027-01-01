@@ -1,5 +1,6 @@
 import type { APIRoute } from 'astro';
-import { findBySlug, isDepleted, isUnlocked } from '~/lib/bundles';
+import { findBySlug, isDepleted } from '~/lib/bundles';
+import { mayDownload } from '~/lib/direct';
 import { ipHashOf, rateLimit } from '~/lib/http';
 import { claimDownload, isContinuation, serveFile } from '~/lib/serve';
 
@@ -18,7 +19,7 @@ const handler: APIRoute = async ({ params, request, url, cookies, redirect, clie
   const bundle = await findBySlug(slug);
   if (!bundle) return new Response('Este enlace ya no existe o ha caducado.', { status: 404 });
   if (isDepleted(bundle)) return new Response('Este enlace agotó sus descargas.', { status: 410 });
-  if (!isUnlocked(cookies, bundle)) return redirect(`/d/${slug}`, 302);
+  if (!mayDownload(cookies, url, bundle)) return redirect(`/d/${slug}`, 302);
 
   const file = bundle.files.find((candidate) => candidate.id === id);
   if (!file) return new Response('Archivo no encontrado.', { status: 404 });

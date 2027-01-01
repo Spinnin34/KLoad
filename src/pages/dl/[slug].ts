@@ -1,5 +1,6 @@
 import type { APIRoute } from 'astro';
-import { findBySlug, isDepleted, isUnlocked } from '~/lib/bundles';
+import { findBySlug, isDepleted } from '~/lib/bundles';
+import { mayDownload } from '~/lib/direct';
 import { ipHashOf, rateLimit } from '~/lib/http';
 import { claimDownload, isContinuation, serveFile, serveZip } from '~/lib/serve';
 
@@ -12,7 +13,7 @@ export const prerender = false;
  * and media can seek); a folder is zipped on the fly, stored rather than
  * deflated, because these transfers are measured in seconds not bytes saved.
  */
-const handler: APIRoute = async ({ params, request, cookies, redirect, clientAddress }) => {
+const handler: APIRoute = async ({ params, request, url, cookies, redirect, clientAddress }) => {
   const slug = params.slug ?? '';
   const ipHash = ipHashOf(request, clientAddress);
   if (isContinuation(request) ? !rateLimit(`dlr:${ipHash}`, 900, 60) : !rateLimit(`dl:${ipHash}`, 120, 60)) {
@@ -24,7 +25,7 @@ const handler: APIRoute = async ({ params, request, cookies, redirect, clientAdd
   if (isDepleted(bundle)) return new Response('Este enlace agotó sus descargas.', { status: 410 });
 
   // locked bundles send the visitor back to the gate instead of leaking bytes
-  if (!isUnlocked(cookies, bundle)) return redirect(`/d/${slug}`, 302);
+  if (!mayDownload(cookies, url, bundle)) return redirect(`/d/${slug}`, 302);
 
   if (!(await claimDownload(bundle, request))) return new Response('Este enlace agotó sus descargas.', { status: 410 });
 

@@ -21,12 +21,19 @@ export async function readJson<T extends object>(request: Request): Promise<Part
 
 export const text = (value: unknown): string => (typeof value === 'string' ? value : '');
 
+/** Whether this request came in by the direct address instead of the site's. */
+export const isDirect = (request: Request): boolean =>
+  !!env.directUrl && request.headers.get('host')?.toLowerCase() === new URL(env.directUrl).host;
+
 export function clientIp(request: Request, fallback?: string | null): string {
   if (env.trustProxy) {
-    const cf = request.headers.get('cf-connecting-ip');
-    if (cf) return cf.trim();
-    const real = request.headers.get('x-real-ip');
-    if (real) return real.trim();
+    // without Cloudflare in between, anyone could write these two themselves
+    if (!isDirect(request)) {
+      const cf = request.headers.get('cf-connecting-ip');
+      if (cf) return cf.trim();
+      const real = request.headers.get('x-real-ip');
+      if (real) return real.trim();
+    }
     // the proxy appends the address it saw; anything before it was sent by the
     // client and could be made up to dodge the rate limits
     const forwarded = request.headers.get('x-forwarded-for');

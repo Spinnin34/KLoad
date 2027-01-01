@@ -10,6 +10,7 @@ const cap = maxUploadBytesFor(!!user);
 const config = {
   cap, capText: formatBytes(cap), maxFiles: env.maxFilesPerBundle,
   min: env.minTtlHours, max: env.maxTtlHours, hours: env.defaultTtlHours,
+  direct: env.directUrl,
   login: !user && ssoReady ? env.auth.providerName : '',
 };
 ---

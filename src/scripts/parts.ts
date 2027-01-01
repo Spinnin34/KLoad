@@ -18,6 +18,8 @@ interface Options {
   split: boolean;
   signal: AbortSignal;
   onProgress: (got: number) => void;
+  /** Where to go on if `url` cannot be reached. */
+  fallback?: string;
 }
 
 /** Reads a body into blobs, which the browser can move out of memory. */
@@ -44,7 +46,7 @@ async function collect(body: ReadableStream<Uint8Array>, into: Blob[], onBytes: 
   }
 }
 
-export async function download(url: string, { size, split, signal, onProgress }: Options): Promise<Blob> {
+export async function download(url: string, { size, split, signal, onProgress, fallback }: Options): Promise<Blob> {
   const stop = new AbortController();
   const abort = () => stop.abort(signal.reason);
   if (signal.aborted) abort();
@@ -53,7 +55,12 @@ export async function download(url: string, { size, split, signal, onProgress }:
   let got = 0;
   const count = (bytes: number) => onProgress((got += bytes));
   const request = async (range?: string) => {
-    const res = await fetch(url, { signal: stop.signal, headers: range ? { range } : {} });
+    const ask = (from: string) => fetch(from, { signal: stop.signal, headers: range ? { range } : {} });
+    const res = await ask(url).catch((error) => {
+      if (!fallback || stop.signal.aborted) throw error;
+      url = fallback;
+      return ask(url);
+    });
     if (res.status === 429) throw new Refused('Demasiadas descargas seguidas. Espera un minuto.');
     // a gate or an error page is not the file
     if (!res.ok || !res.body || res.redirected) throw new Refused(GONE);

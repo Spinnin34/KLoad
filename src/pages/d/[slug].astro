@@ -2,6 +2,8 @@
 import Layout from '~/layouts/Layout.astro';
 import Progress from '~/components/Progress.astro';
 import { downloadsLeft, findBySlug, isDepleted, isUnlocked } from '~/lib/bundles';
+import { directDownload } from '~/lib/direct';
+import { env } from '~/lib/env';
 import { hasGrant } from '~/lib/session';
 import { formatBytes, formatDuration, nameParts } from '~/lib/format';
 
@@ -20,7 +22,7 @@ const left = Math.max(0, Math.floor(ms / 1000));
 const clock = [left / 3600, (left / 60) % 60, left % 60].map((n) => String(Math.floor(n)).padStart(2, '0')).join(':');
 ---
 <Layout title={open ? `${live!.name} en KLoad` : 'KLoad'} noindex>
-  <main class="tide" data-page>
+  <main class="tide" data-page data-direct={open ? env.directUrl || undefined : undefined}>
     <div class="tide__body">
       {!live ? (
         <div class="tide__main enter">
@@ -45,7 +47,7 @@ const clock = [left / 3600, (left / 60) % 60, left % 60].map((n) => String(Math.
               {many && !/^\d+ archivos$/.test(live.name) && `${live.fileCount} archivos, `}{formatBytes(live.totalSize)}{remaining != null && `, ${remaining === 1 ? 'queda 1 descarga' : `quedan ${remaining} descargas`}`}
             </p>
             <div class="actions">
-              <a class="btn" href={`/dl/${live.slug}`} download data-get data-name={live.name} data-size={live.totalSize} data-zip={many || live.kind === 'folder' ? '' : undefined}>{live.kind === 'folder' ? 'Descargar todo' : 'Descargar'}</a>
+              <a class="btn" href={`/dl/${live.slug}`} data-direct={directDownload(live, `/dl/${live.slug}`)} download data-get data-name={live.name} data-size={live.totalSize} data-zip={many || live.kind === 'folder' ? '' : undefined}>{live.kind === 'folder' ? 'Descargar todo' : 'Descargar'}</a>
               <button class="link" type="button" data-copy>Copiar enlace</button>
             </div>
             <p class="sr">Se borra en {formatDuration(ms)}</p>
@@ -54,7 +56,7 @@ const clock = [left / 3600, (left / 60) % 60, left % 60].map((n) => String(Math.
             <ul class="files" tabindex="0" aria-label="Archivos">
               {live.files.map((file) => (
                 <li>
-                  <a href={`/dl/${live.slug}/f/${file.id}`} download title={file.path}>
+                  <a href={`/dl/${live.slug}/f/${file.id}`} data-direct={directDownload(live, `/dl/${live.slug}/f/${file.id}`)} download title={file.path}>
                     <span>{file.path.slice(root)}</span><span>{formatBytes(file.size)}</span>
                   </a>
                 </li>

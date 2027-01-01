@@ -11,7 +11,7 @@ type State = 'idle' | 'set' | 'send' | 'done';
 const app = document.querySelector<HTMLElement>('.app')!;
 const el = <T extends HTMLElement = HTMLElement>(name: string) => app.querySelector<T>(`[data-el="${name}"]`)!;
 const cfg = JSON.parse(app.dataset.config!) as {
-  cap: number; capText: string; maxFiles: number; min: number; max: number; hours: number; login: string;
+  cap: number; capText: string; maxFiles: number; min: number; max: number; hours: number; login: string; direct: string;
 };
 
 const dial = app.querySelector<HTMLElement>('[data-dial]')!;
@@ -341,6 +341,7 @@ app.querySelector('form')!.addEventListener('submit', async (event) => {
         ? `${formatRate(speed)}, quedan ${formatEta((total - sent) / speed)}`
         : 'Terminando');
     },
+    cfg.direct,
   );
 
   try {

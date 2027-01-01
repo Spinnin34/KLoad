@@ -4,6 +4,8 @@
  * Files are cut into chunks and PUT at explicit byte offsets, several at a time,
  * so nothing is ever held in memory whole.
  */
+import { reach } from './route';
+
 export interface Item { file: File; path: string }
 
 export interface Published {
@@ -88,19 +90,23 @@ export class Transfer {
   private stopped = false;
   private wake = new Set<() => void>();
   private id = '';
+  private base = ''; // where chunks go: the direct address, or '' for this one
 
   constructor(
     private items: Item[],
     private options: Record<string, unknown>,
     private onProgress: (sent: number) => void,
+    private direct = '',
   ) {}
 
   async run(): Promise<Published> {
+    const route = reach(this.direct);
     const init = await this.post('/api/upload/init', {
       ...this.options,
       files: this.items.map(({ file, path }) => ({ path, name: file.name, size: file.size, type: file.type })),
     });
     this.id = init.uploadId;
+    this.base = await route;
     if (this.stopped) {
       this.cancel();
       throw cancelled();
@@ -207,13 +213,19 @@ export class Transfer {
     return new Promise<void>((resolve, reject) => {
       const xhr = new XMLHttpRequest(); // fetch cannot report upload progress
       this.live.add(xhr);
-      xhr.open('PUT', `/api/upload/chunk?u=${this.id}&f=${task.id}&o=${task.start}`);
+      const { base } = this;
+      xhr.open('PUT', `${base}/api/upload/chunk`);
+      xhr.setRequestHeader('x-kload-upload', this.id);
+      xhr.setRequestHeader('x-kload-file', task.id);
+      xhr.setRequestHeader('x-kload-offset', String(task.start));
       xhr.setRequestHeader('Content-Type', 'application/octet-stream');
       xhr.responseType = 'json';
       xhr.upload.onprogress = (event) => progress(event.loaded);
       xhr.onloadend = () => {
         this.live.delete(xhr);
         if (xhr.status === 200 && xhr.response?.ok) return resolve();
+        // the direct address stopped answering: the next try goes the usual way
+        if (!xhr.status && base) this.base = '';
         const message = xhr.status
           ? `El servidor rechazó el fragmento (HTTP ${xhr.status}). Inténtalo otra vez.`
           : OFFLINE;
