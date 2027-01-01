@@ -1,4 +1,4 @@
-import { describe, expect, test } from 'bun:test';
+import { describe, expect, mock, test } from 'bun:test';
 import fsp from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -186,5 +186,31 @@ describe('download names', () => {
     const { contentDisposition } = await import('../src/lib/http');
     expect(contentDisposition('写真.txt')).toMatch(/^attachment; filename="_\.txt"/);
     expect(() => new Headers({ a: contentDisposition('roto\ud83c.txt') })).not.toThrow();
+  });
+});
+
+describe('deleting with the manage token', () => {
+  test('works from the header or the body, never from the URL', async () => {
+    let deleted = 0;
+    mock.module('../src/lib/db', () => ({
+      bundles: async () => ({
+        findOne: async () => ({ dir: 'test-no-such-dir', ownerId: null }),
+        deleteOne: async () => { deleted += 1; },
+      }),
+    }));
+    const { DELETE } = await import('../src/pages/api/bundle/[slug]');
+    const token = signPayload({ slug: 'abc' }, 60);
+    const call = async (query: string, headers: Record<string, string>, body: unknown) => {
+      const url = new URL(`http://localhost/api/bundle/abc${query}`);
+      const request = new Request(url, { method: 'DELETE', headers, body: JSON.stringify(body) });
+      return (await DELETE({ params: { slug: 'abc' }, request, url, locals: { user: null } } as any)).status;
+    };
+
+    expect(await call(`?t=${encodeURIComponent(token)}`, {}, {})).toBe(403);
+    expect(deleted).toBe(0);
+    expect(await call('', { 'x-kload-manage': token }, {})).toBe(200);
+    expect(await call('', {}, { manage: token })).toBe(200);
+    expect(await call('', { 'x-kload-manage': signPayload({ slug: 'otro' }, 60) }, {})).toBe(403);
+    expect(deleted).toBe(2);
   });
 });

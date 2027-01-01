@@ -10,14 +10,15 @@ export const prerender = false;
  * DELETE /api/bundle/<slug>
  *
  * Two ways in: the signed "manage" token handed back at upload time (works for
- * anonymous uploaders too), or being the signed-in owner.
+ * anonymous uploaders too), or being the signed-in owner. The token travels in
+ * the x-kload-manage header or the JSON body, never in the URL, which ends up in
+ * histories and proxy logs.
  */
-export const DELETE: APIRoute = async ({ params, request, locals, url }) => {
+export const DELETE: APIRoute = async ({ params, request, locals }) => {
   const slug = params.slug ?? '';
   if (!slug) return fail('Falta el enlace.');
 
   const token =
-    url.searchParams.get('t') ??
     request.headers.get('x-kload-manage') ??
     text((await readJson<{ manage: string }>(request)).manage);
 
